@@ -9,10 +9,10 @@
 namespace fotosynth
 {
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
-        : AudioProcessorEditor(&p), processor(p)
+        : AudioProcessorEditor(&p), fotosynth(p)
     {
-        reactValue = processor.parameters.getRawParameterValue(ParamID::react);
-        brightnessValue = processor.parameters.getRawParameterValue(ParamID::brightness);
+        reactValue = fotosynth.parameters.getRawParameterValue(ParamID::react);
+        brightnessValue = fotosynth.parameters.getRawParameterValue(ParamID::brightness);
 
         setOpaque(true);
 
@@ -22,7 +22,7 @@ namespace fotosynth
         {
             // The view reads these atomics on the main thread, once a frame.
             // It is stopped in the destructor before any of them go away.
-            auto* snapshot = &processor.snapshot;
+            auto* snapshot = &fotosynth.snapshot;
             auto* react = reactValue;
             auto* brightness = brightnessValue;
             metalView->setFrameSource([snapshot, react, brightness]
@@ -47,7 +47,7 @@ namespace fotosynth
 
         setResizable(true, true);
         setResizeLimits(480, 270 + statusHeight, 7680, 4320 + statusHeight);
-        setSize(processor.editorWidth.load(), processor.editorHeight.load());
+        setSize(fotosynth.editorWidth.load(), fotosynth.editorHeight.load());
         startTimerHz(10);
     }
 
@@ -96,13 +96,13 @@ namespace fotosynth
        #if JUCE_MAC
         metalHost.setBounds(pictureArea());
        #endif
-        processor.editorWidth.store(getWidth());
-        processor.editorHeight.store(getHeight());
+        fotosynth.editorWidth.store(getWidth());
+        fotosynth.editorHeight.store(getHeight());
     }
 
     void FotosynthEditor::timerCallback()
     {
-        const auto& snapshot = processor.snapshot;
+        const auto& snapshot = fotosynth.snapshot;
 
         const auto blocks = snapshot.blocks.load(std::memory_order_relaxed);
         ticksSinceAudio = blocks != lastBlocks ? 0 : ticksSinceAudio + 1;

@@ -30,7 +30,7 @@ namespace fotosynth
 
         static constexpr int statusHeight = 24;
 
-        FotosynthProcessor& processor;
+        FotosynthProcessor& fotosynth;
         std::atomic<float>* reactValue = nullptr;
         std::atomic<float>* brightnessValue = nullptr;
 
