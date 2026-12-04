@@ -1,0 +1,60 @@
+name: Fotosynth
+
+on:
+  push:
+    paths:
+      - 'Fotosynth/**'
+      - '.github/workflows/fotosynth.yml'
+  workflow_dispatch:
+
+# Deliberately no cancel-in-progress: every push should get a full result.
+concurrency:
+  group: fotosynth-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch JUCE
+        run: git submodule update --init --depth 1 External/juce
+
+      - name: Install build tools
+        run: brew install ninja
+
+      - name: Build, sign (ad-hoc), install and validate the Audio Unit
+        run: Fotosynth/scripts/build-mac.sh --install
+
+      - name: Show the auval report on failure
+        if: failure()
+        run: cat Fotosynth/build/auval.log || true
+
+      - name: Check the bundles
+        run: |
+          A=Fotosynth/build/Fotosynth_artefacts/Release
+          lipo -archs "$A/AU/Fotosynth.component/Contents/MacOS/Fotosynth"
+          lipo -archs "$A/VST3/Fotosynth.vst3/Contents/MacOS/Fotosynth"
+          codesign --verify --deep --strict "$A/Standalone/Fotosynth.app"
+          plutil -p "$A/AU/Fotosynth.component/Contents/Info.plist" | grep -A12 AudioComponents
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch JUCE
+        run: git submodule update --init --depth 1 External/juce
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxext-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+
+      - name: Build (compile check only; there is no renderer on Linux)
+        run: |
+          cmake -S Fotosynth -B Fotosynth/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build Fotosynth/build

@@ -1,0 +1,49 @@
+/*
+    Fotosynth - a music-reactive visualizer plugin.
+    Copyright (C) 2026 Eldrin. Licensed under GPLv3 or later.
+*/
+
+#pragma once
+
+#include <juce_gui_extra/juce_gui_extra.h>
+#include "PluginProcessor.h"
+
+#if JUCE_MAC
+ #include "Render/MetalView.h"
+#endif
+
+namespace fotosynth
+{
+    class FotosynthEditor final : public juce::AudioProcessorEditor,
+                                  private juce::Timer
+    {
+    public:
+        explicit FotosynthEditor(FotosynthProcessor&);
+        ~FotosynthEditor() override;
+
+        void paint(juce::Graphics&) override;
+        void resized() override;
+
+    private:
+        void timerCallback() override;
+        juce::Rectangle<int> pictureArea() const;
+
+        static constexpr int statusHeight = 24;
+
+        FotosynthProcessor& processor;
+        std::atomic<float>* reactValue = nullptr;
+        std::atomic<float>* brightnessValue = nullptr;
+
+       #if JUCE_MAC
+        std::unique_ptr<MetalView> metalView;
+        juce::NSViewComponent metalHost;
+       #endif
+
+        juce::String rendererNote;
+        juce::String statusText;
+        std::uint32_t lastBlocks = 0;
+        int ticksSinceAudio = 0;
+
+        JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FotosynthEditor)
+    };
+}

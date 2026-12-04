@@ -1,0 +1,71 @@
+cmake_minimum_required(VERSION 3.22)
+
+# Fotosynth: a music-reactive visualizer plugin (VST3 / AU / Standalone).
+# Lives beside Signalizer in this repository and shares its JUCE submodule.
+# Licensed under GPLv3 or later, like the rest of this repository.
+
+set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
+
+project(Fotosynth VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../External/juce juce EXCLUDE_FROM_ALL)
+
+set(FOTOSYNTH_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND FOTOSYNTH_FORMATS AU)
+endif()
+
+# The manufacturer code must contain an upper case letter, and the
+# manufacturer/plugin code pair must be unique to this plugin.
+juce_add_plugin(Fotosynth
+    PRODUCT_NAME "Fotosynth"
+    COMPANY_NAME "Eldrin"
+    BUNDLE_ID com.eldrin.fotosynth
+    PLUGIN_MANUFACTURER_CODE Eldr
+    PLUGIN_CODE Foto
+    FORMATS ${FOTOSYNTH_FORMATS}
+    IS_SYNTH FALSE
+    NEEDS_MIDI_INPUT FALSE
+    NEEDS_MIDI_OUTPUT FALSE
+    IS_MIDI_EFFECT FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+    AU_MAIN_TYPE kAudioUnitType_Effect
+    VST3_CATEGORIES Fx Analyzer
+    VST3_AUTO_MANIFEST FALSE
+    HARDENED_RUNTIME_ENABLED TRUE
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Fotosynth listens to the audio input you choose so the visuals can react to it."
+    COPY_PLUGIN_AFTER_BUILD FALSE)
+
+target_sources(Fotosynth PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp
+    Source/Parameters.cpp)
+
+if(APPLE)
+    target_sources(Fotosynth PRIVATE Source/Render/MetalView.mm)
+    # The Metal view is plain Objective-C++ with ARC; it includes no JUCE headers.
+    set_source_files_properties(Source/Render/MetalView.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(Fotosynth PRIVATE
+        "-framework Metal" "-framework MetalKit" "-framework QuartzCore" "-framework AppKit")
+endif()
+
+target_compile_definitions(Fotosynth PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_REPORT_APP_USAGE=0
+    FOTOSYNTH_VERSION_STRING="${PROJECT_VERSION}")
+
+target_link_libraries(Fotosynth
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_gui_extra
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
