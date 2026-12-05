@@ -136,7 +136,10 @@ namespace fotosynth
                 if (afterRest || strong)
                     ++current.accents;
 
-                averagePeak += (holdPeak - averagePeak) * 0.3f;
+                // The yardstick rises quickly and falls slowly, so it tracks the
+                // loud hits: when kicks alternate with softer bass notes, the
+                // kicks are the norm, not an accent every time.
+                averagePeak += (holdPeak - averagePeak) * (holdPeak > averagePeak ? 0.5f : 0.08f);
                 samplesSinceKick = 0;
             }
             return;

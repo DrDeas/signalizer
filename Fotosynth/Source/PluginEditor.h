@@ -52,6 +52,7 @@ namespace fotosynth
         std::uint32_t lastBlocks = 0;
         int ticksSinceAudio = 0;
         int tick = 0;
+        bool sizeIsLive = false; ///< false until the constructor has applied the remembered size
 
         // Lamps in the analysis strip: set to 1 on a hit, then fade.
         std::uint32_t lastKicks = 0, lastAccents = 0;

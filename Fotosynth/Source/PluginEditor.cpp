@@ -59,9 +59,14 @@ namespace fotosynth
         rendererNote = "No renderer on this platform yet (the Metal renderer is macOS only)";
        #endif
 
+        // Read the remembered size first: setting up resizing below already
+        // triggers resized(), which must not overwrite it with a default.
+        const int savedWidth = fotosynth.editorWidth.load();
+        const int savedHeight = fotosynth.editorHeight.load();
         setResizable(true, true);
         setResizeLimits(480, 270 + statusHeight + analysisHeight, 7680, 4320 + statusHeight + analysisHeight);
-        setSize(fotosynth.editorWidth.load(), fotosynth.editorHeight.load());
+        setSize(savedWidth, savedHeight);
+        sizeIsLive = true;
         startTimerHz(timerHz);
     }
 
@@ -104,6 +109,8 @@ namespace fotosynth
     void FotosynthEditor::resized()
     {
         layoutPicture();
+        if (! sizeIsLive)
+            return;
         fotosynth.editorWidth.store(getWidth());
         fotosynth.editorHeight.store(getHeight());
     }

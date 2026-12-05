@@ -151,6 +151,7 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     CFTimeInterval _lastFrameTime;
     CFTimeInterval _statsWindowStart;
     int _statsWindowFrames;
+    CFTimeInterval _lastResizeTime;
     float _smoothedLevel;
     float _bass, _mid, _high;
     float _kickPulse;
@@ -210,6 +211,7 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size
 {
     (void) view;
+    _lastResizeTime = CACurrentMediaTime();
     _stats.pixelWidth = (int) size.width;
     _stats.pixelHeight = (int) size.height;
 }
@@ -269,8 +271,26 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     [encoder setFragmentBytes:&uniforms length:sizeof(uniforms) atIndex:0];
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [encoder endEncoding];
-    [commandBuffer presentDrawable:drawable];
-    [commandBuffer commit];
+
+    // While the window is being resized, present in step with the window's
+    // own redraw. Otherwise the previous frame is shown stretched or torn
+    // for a moment at each new size.
+    const bool resizing = view.inLiveResize || (now - _lastResizeTime) < 0.25;
+    CAMetalLayer* metalLayer = [view.layer isKindOfClass:[CAMetalLayer class]] ? (CAMetalLayer*) view.layer : nil;
+    if (metalLayer != nil && metalLayer.presentsWithTransaction != resizing)
+        metalLayer.presentsWithTransaction = resizing;
+
+    if (resizing && metalLayer != nil)
+    {
+        [commandBuffer commit];
+        [commandBuffer waitUntilScheduled];
+        [drawable present];
+    }
+    else
+    {
+        [commandBuffer presentDrawable:drawable];
+        [commandBuffer commit];
+    }
 
     _stats.pixelWidth = (int) size.width;
     _stats.pixelHeight = (int) size.height;
@@ -323,6 +343,8 @@ namespace fotosynth
             view.enableSetNeedsDisplay = NO;
             view.paused = NO;
             view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            view.autoResizeDrawable = YES;
+            view.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
             view.delegate = renderer;
 
             impl->renderer = renderer;

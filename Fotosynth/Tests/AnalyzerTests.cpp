@@ -196,6 +196,16 @@ int main()
     }
 
     {
+        // Loud and soft hits alternating: after the first, none is an accent.
+        Signal signal(48000.0, 8.0);
+        for (int i = 0; i < 16; ++i)
+            signal.addKick(i * 0.5, i % 2 == 0 ? 0.8f : 0.45f);
+        const auto r = run(signal);
+        check(r.kicks == 16 && r.accents <= 2,
+              "alternating loud and soft hits are not accents: got " + to_string(r.accents) + " of " + to_string(r.kicks));
+    }
+
+    {
         Signal bad(48000.0, 1.0);
         bad.addKick(0.1, 0.8f);
         bad.samples[100] = std::nanf("");
