@@ -9,7 +9,7 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 5 of the first release: presets, the flash guard, the output window and Randomize.  Four so far, all drawn through the shared
+Step 5 of the first release: presets, the flash guard, the output window and Randomize.  Eleven so far, all drawn through the shared
 symmetry, trails and bloom pipeline in eight palettes:
 
 - **Drift** - folding, domain-warped smoke
@@ -18,6 +18,11 @@ symmetry, trails and bloom pipeline in eight palettes:
 - **Resonance** - sand gathering on a vibrating plate; accents change the figure
 - **Spectra** - the sound itself: a spectrum with peak hold, and the waveform
 - **Murmuration** - a swarm of 200,000 points that gathers into shapes; accents change the shape
+- **Curtain** - hanging sheets of light; the bass lifts them, the highs set them shimmering
+- **Facet** - panes of coloured glass; accents re-colour them, kicks flare the lit ones
+- **Dunes** - a flight over rolling ground drawn in contour lines; the bass raises it
+- **Corolla** - rings of petals, one inside another; accents change the petal count
+- **Molten** - blobs of liquid that merge and part
 
 Presets: ten built-in looks, plus your own, saved as small files in
 `~/Library/Application Support/Fotosynth/Presets`.
