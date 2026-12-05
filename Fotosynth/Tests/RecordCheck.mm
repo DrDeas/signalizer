@@ -83,6 +83,7 @@ int main(int argc, const char* argv[])
 
         NSURL* url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"fotosynth-record-check.mp4"]];
         FSRecorder* recorder = [[FSRecorder alloc] initWithDevice:device tap:&tap];
+        recorder.waitsForEncoder = YES; // this take runs as fast as the machine allows, not live
         if (! [recorder startWithURL:url width:width height:height framesPerSecond:framesPerSecond quality:fotosynth::defaultRecordQuality hostTime:0.0 error:&error])
         {
             printf("FAIL  could not start recording: %s\n", error.UTF8String);

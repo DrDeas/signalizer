@@ -97,6 +97,7 @@ namespace
         tap.setSampleRate(sampleRate);
         FSRecorder* recorder = [[FSRecorder alloc] initWithDevice:device tap:&tap];
         recorder.audioDelaySeconds = audioDelay;
+        recorder.waitsForEncoder = YES; // this take runs on a simulated clock, not live
         if (! [recorder startWithURL:url width:width height:height framesPerSecond:60 quality:fotosynth::defaultRecordQuality hostTime:0.0 error:&error])
         {
             printf("FAIL  could not start recording: %s\n", error.UTF8String);

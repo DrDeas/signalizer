@@ -46,6 +46,12 @@
 /// before starting a take. See Tests/SyncCheck.mm, which measures it.
 @property (nonatomic) double audioDelaySeconds;
 
+/// A live take must never hold up the picture, so when the encoder falls
+/// behind a frame is dropped. Set this, before starting, for a take that is
+/// not live (a test, or an export faster or slower than real time): the
+/// recorder then waits for the encoder and drops nothing.
+@property (nonatomic) BOOL waitsForEncoder;
+
 /// The default for audioDelaySeconds.
 + (double)defaultAudioDelaySeconds;
 

@@ -16,6 +16,8 @@
 #include <cmath>
 #include <vector>
 
+#include <unistd.h>
+
 @implementation FSRecorder
 {
     id<MTLDevice> _device;
@@ -126,7 +128,7 @@
         },
     };
     AVAssetWriterInput* videoInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:videoSettings];
-    videoInput.expectsMediaDataInRealTime = YES;
+    videoInput.expectsMediaDataInRealTime = ! _waitsForEncoder;
 
     NSDictionary* bufferAttributes = @{
         (NSString*) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
@@ -151,7 +153,7 @@
         AVEncoderBitRateKey: @(fotosynth::audioBitRate),
     };
     AVAssetWriterInput* audioInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:audioSettings];
-    audioInput.expectsMediaDataInRealTime = YES;
+    audioInput.expectsMediaDataInRealTime = ! _waitsForEncoder;
 
     if (! [writer canAddInput:videoInput] || ! [writer canAddInput:audioInput])
         return fail(@"this Mac cannot encode that video size");
@@ -213,11 +215,21 @@
     return YES;
 }
 
+/// For a take that is not live: gives the encoder up to five seconds to be ready for more.
+- (void)waitFor:(AVAssetWriterInput*)input
+{
+    if (! _waitsForEncoder)
+        return;
+    for (int i = 0; i < 5000 && ! input.readyForMoreMediaData && _writer.status == AVAssetWriterStatusWriting; ++i)
+        usleep(1000);
+}
+
 /// Hands `frames` interleaved stereo frames to the writer. Returns NO if it would not take them.
 - (BOOL)appendAudio:(const float*)interleaved frames:(int)frames
 {
     if (frames <= 0)
         return YES;
+    [self waitFor:_audioInput];
     if (! _audioInput.readyForMoreMediaData)
         return NO;
 
@@ -368,6 +380,7 @@
     if (index <= _lastFrameIndex)
         return;
 
+    [self waitFor:_videoInput];
     CVPixelBufferPoolRef pool = _adaptor.pixelBufferPool;
     if (! _videoInput.readyForMoreMediaData || pool == nullptr)
     {
