@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(Fotosynth VERSION 0.4.0 LANGUAGES C CXX)
+project(Fotosynth VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -45,7 +45,8 @@ target_sources(Fotosynth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
     Source/Parameters.cpp
-    Source/Analysis/Analyzer.cpp)
+    Source/Analysis/Analyzer.cpp
+    Source/Presets/PresetManager.cpp)
 
 if(APPLE)
     target_sources(Fotosynth PRIVATE Source/Render/MetalView.mm)
@@ -77,6 +78,9 @@ add_executable(FotosynthTests EXCLUDE_FROM_ALL
     Tests/AnalyzerTests.cpp
     Source/Analysis/Analyzer.cpp)
 add_test(NAME FotosynthAnalyzer COMMAND FotosynthTests)
+
+add_executable(FotosynthGuardTests EXCLUDE_FROM_ALL Tests/FlashGuardTests.cpp)
+add_test(NAME FotosynthFlashGuard COMMAND FotosynthGuardTests)
 
 if(APPLE)
     # Compiles the Metal shaders and builds every pipeline on this Mac's GPU.

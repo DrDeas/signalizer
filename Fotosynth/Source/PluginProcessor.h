@@ -8,6 +8,7 @@
 #include <atomic>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Analysis/Analyzer.h"
+#include "Presets/PresetManager.h"
 
 namespace fotosynth
 {
@@ -65,11 +66,12 @@ namespace fotosynth
         void setStateInformation(const void* data, int sizeInBytes) override;
 
         juce::AudioProcessorValueTreeState parameters;
+        PresetManager presets { parameters };
         AudioSnapshot snapshot;
 
         /// Editor size, kept here so it survives closing the window and is
         /// saved with the session.
-        std::atomic<int> editorWidth { 960 }, editorHeight { 622 };
+        std::atomic<int> editorWidth { 960 }, editorHeight { 656 };
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 

@@ -9,7 +9,7 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 4 of the first release: scenes. Four so far, all drawn through the shared
+Step 5 of the first release, part one: presets and the flash guard. Four so far, all drawn through the shared
 symmetry, trails and bloom pipeline in eight palettes:
 
 - **Drift** - folding, domain-warped smoke
@@ -17,8 +17,15 @@ symmetry, trails and bloom pipeline in eight palettes:
 - **Conduit** - an endless tunnel of lit rings; kicks send light down it
 - **Resonance** - sand gathering on a vibrating plate; accents change the figure
 
+Presets: ten built-in looks, plus your own, saved as small files in
+`~/Library/Application Support/Fotosynth/Presets`.
+
+Flash guard (on by default): the picture can flash at most three times a
+second, however fast the kicks come. It lowers the risk for photosensitive
+viewers; it is not a guarantee, and it does not measure the picture on screen.
+
 Host parameters: Scene, React, Chaos, Trails, Heat, Brightness, Symmetry,
-Vignette, Palette. The words at the right of the status line show or hide the
+Vignette, Palette, Flash Guard. The words at the right of the status line show or hide the
 controls strip and the analysis strip.
 
 ## Build and install on a Mac
@@ -39,6 +46,8 @@ only targets this Mac's processor.
 - `Source/PluginProcessor.*` - audio side: publishes a lock-free snapshot for the picture
 - `Source/PluginEditor.*` - the window: hosts the Metal view and the status line
 - `Source/Analysis/Analyzer.*` - band envelopes and kick detection; plain C++, tested in `Tests/`
+- `Source/Presets/PresetManager.*` - built-in and user presets
+- `Source/Render/FlashGuard.h` - limits how often the picture can flash; tested in `Tests/`
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/MetalView.*` - the Metal renderer, behind a plain C++ interface
 - `Source/Render/Shaders.h` - the shader source, one function per pass

@@ -295,7 +295,7 @@ static float4 sceneConduit(float2 uv, Uniforms u)
 
     // Some panels are lamps: the mids set how many are lit, the highs make them flicker.
     float lamp = step(1.0 - (0.06 + 0.22 * u.mid * u.react), hash21(float2(panel, ring) + 3.7));
-    float flicker = 0.6 + 0.4 * sin(u.time * 20.0 * hash21(float2(ring, panel) + 9.1)) * u.high;
+    float flicker = 0.6 + 0.4 * sin(u.time * 12.0 * hash21(float2(ring, panel) + 9.1)) * u.high;
     colour += u.palette[3].rgb * lamp * edge * flicker * 1.1;
 
     // The seams between rings glow, and each kick sends a front of light away down the tunnel.

@@ -18,6 +18,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include "MetalView.h"
+#include "FlashGuard.h"
 #include "Palettes.h"
 #include "Scenes.h"
 #include "Shaders.h"
@@ -99,6 +100,7 @@ namespace
     float _smoothedLevel, _bass, _mid, _high, _kickPulse, _flow;
     unsigned int _lastKicks;
     bool _haveKickCount;
+    fotosynth::FlashGuard _flashGuard;
 
     unsigned int _lastAccents;
     bool _haveAccentCount;
@@ -289,11 +291,11 @@ namespace
     _high += (clamp01(inputs.high) - _high) * bandBlend;
 
     // Each new kick sets a pulse that fades over about a third of a second.
-    if (_haveKickCount && inputs.kicks != _lastKicks)
-        _kickPulse = std::max(_kickPulse, 0.5f + 0.5f * clamp01(inputs.kickStrength));
+    // The flash guard decides how much of it reaches the picture.
+    const bool newKick = _haveKickCount && inputs.kicks != _lastKicks;
     _lastKicks = inputs.kicks;
     _haveKickCount = true;
-    _kickPulse *= std::exp(-7.0f * dt);
+    _kickPulse = _flashGuard.process(dt, newKick, inputs.kickStrength, inputs.flashGuard);
 
     // Each accent moves the scenes' "morph" value on by one, eased over
     // about a second, and sets a slower pulse.

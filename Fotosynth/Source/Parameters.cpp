@@ -51,6 +51,10 @@ namespace fotosynth
         layout.add(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID { ParamID::scene, 1 }, "Scene", sceneNames, 0));
 
+        // On by default. Presets never change it.
+        layout.add(std::make_unique<juce::AudioParameterBool>(
+            juce::ParameterID { ParamID::flashGuard, 1 }, "Flash Guard", true));
+
         return layout;
     }
 }

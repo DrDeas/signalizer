@@ -17,7 +17,7 @@ namespace fotosynth
     }
 
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
-        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters)
+        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets)
     {
 
         setOpaque(true);
@@ -39,6 +39,7 @@ namespace fotosynth
             auto* symmetry = parameters.getRawParameterValue(ParamID::symmetry);
             auto* palette = parameters.getRawParameterValue(ParamID::palette);
             auto* scene = parameters.getRawParameterValue(ParamID::scene);
+            auto* flashGuard = parameters.getRawParameterValue(ParamID::flashGuard);
             metalView->setFrameSource([=]
             {
                 const auto relaxed = std::memory_order_relaxed;
@@ -59,6 +60,7 @@ namespace fotosynth
                 inputs.palette = juce::roundToInt(palette->load(relaxed));
                 inputs.scene = juce::roundToInt(scene->load(relaxed));
                 inputs.accents = snapshot->accents.load(relaxed);
+                inputs.flashGuard = flashGuard->load(relaxed) >= 0.5f;
                 return inputs;
             });
             metalHost.setView(metalView->nativeView());
@@ -111,7 +113,8 @@ namespace fotosynth
        #endif
     }
 
-    FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters)
+    FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters, PresetManager& presetManager)
+        : presets(presetManager)
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
@@ -123,6 +126,37 @@ namespace fotosynth
             addAndMakeVisible(label);
         };
 
+        // The preset row.
+        styleLabel(presetLabel, "Preset");
+        styleLabel(messageLabel, {});
+        messageLabel.setColour(juce::Label::textColourId, juce::Colour(0xfff0a04a));
+
+        presetBox.setTextWhenNothingSelected("No preset");
+        presetBox.onChange = [this]
+        {
+            const int index = presetBox.getSelectedId() - 1;
+            if (juce::isPositiveAndBelow(index, menuNames.size()) && presets.load(menuNames[index]))
+                showCurrentPreset();
+        };
+        addAndMakeVisible(presetBox);
+
+        nameEditor.setTextToShowWhenEmpty("Name this look, then press Return", textColour.withAlpha(0.5f));
+        nameEditor.onReturnKey = [this] { endNaming(true); };
+        nameEditor.onEscapeKey = [this] { endNaming(false); };
+        nameEditor.onFocusLost = [this] { endNaming(false); };
+        addChildComponent(nameEditor);
+
+        saveButton.onClick = [this] { nameEditor.isVisible() ? endNaming(true) : beginNaming(); };
+        deleteButton.onClick = [this] { deleteClicked(); };
+        addAndMakeVisible(saveButton);
+        addAndMakeVisible(deleteButton);
+
+        flashGuardButton.setTooltip("Limits flashes to three a second. Lowers the risk for photosensitive viewers; not a guarantee.");
+        flashGuardButton.setColour(juce::ToggleButton::textColourId, textColour);
+        addAndMakeVisible(flashGuardButton);
+        flashGuardAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(parameters, ParamID::flashGuard, flashGuardButton);
+
+        // The sliders and menus.
         const std::pair<const char*, const char*> sliders[] = {
             { ParamID::react, "React" }, { ParamID::chaos, "Chaos" }, { ParamID::trails, "Trails" },
             { ParamID::heat, "Heat" }, { ParamID::brightness, "Brightness" },
@@ -151,6 +185,108 @@ namespace fotosynth
         };
         setUpMenu(sceneMenu, ParamID::scene, "Scene");
         setUpMenu(paletteMenu, ParamID::palette, "Palette");
+
+        rebuildPresetMenu();
+    }
+
+    void FotosynthEditor::ControlsStrip::rebuildPresetMenu()
+    {
+        presetBox.clear(juce::dontSendNotification);
+        menuNames.clear();
+
+        const auto addGroup = [this](const juce::String& heading, const juce::StringArray& names)
+        {
+            if (names.isEmpty())
+                return;
+            presetBox.addSectionHeading(heading);
+            for (const auto& name : names)
+            {
+                menuNames.add(name);
+                presetBox.addItem(name, menuNames.size());
+            }
+        };
+        addGroup("Built in", presets.factoryNames());
+        addGroup("Yours", presets.userNames());
+
+        shownText.clear();
+        showCurrentPreset();
+    }
+
+    void FotosynthEditor::ControlsStrip::showCurrentPreset()
+    {
+        const auto name = presets.currentName();
+        const auto text = name.isEmpty() ? juce::String() : name + (presets.isModified() ? "  (edited)" : "");
+        if (text != shownText)
+        {
+            shownText = text;
+            const int index = menuNames.indexOf(name);
+            if (index >= 0 && ! presets.isModified())
+                presetBox.setSelectedId(index + 1, juce::dontSendNotification);
+            else
+                presetBox.setText(text, juce::dontSendNotification);
+        }
+        deleteButton.setEnabled(presets.isUserPreset(name));
+    }
+
+    void FotosynthEditor::ControlsStrip::beginNaming()
+    {
+        const auto name = presets.currentName();
+        nameEditor.setText(presets.isUserPreset(name) ? name : juce::String(), juce::dontSendNotification);
+        presetBox.setVisible(false);
+        nameEditor.setVisible(true);
+        nameEditor.grabKeyboardFocus();
+        nameEditor.selectAll();
+        saveButton.setButtonText("OK");
+    }
+
+    void FotosynthEditor::ControlsStrip::endNaming(bool save)
+    {
+        if (! nameEditor.isVisible())
+            return;
+
+        // Hide first: saving moves focus, which calls this again through onFocusLost.
+        nameEditor.setVisible(false);
+        presetBox.setVisible(true);
+        saveButton.setButtonText("Save");
+
+        if (save)
+        {
+            juce::String error;
+            if (presets.save(nameEditor.getText(), error))
+            {
+                rebuildPresetMenu();
+                messageLabel.setText("Saved", juce::dontSendNotification);
+            }
+            else
+            {
+                messageLabel.setText(error, juce::dontSendNotification);
+            }
+            messageTicks = 16;
+        }
+    }
+
+    void FotosynthEditor::ControlsStrip::deleteClicked()
+    {
+        // Two clicks: the first arms the button for a few seconds.
+        if (deleteArmedTicks <= 0)
+        {
+            deleteArmedTicks = 12;
+            deleteButton.setButtonText("Sure?");
+            return;
+        }
+        deleteArmedTicks = 0;
+        deleteButton.setButtonText("Delete");
+        if (presets.remove(presets.currentName()))
+            rebuildPresetMenu();
+    }
+
+    void FotosynthEditor::ControlsStrip::refresh()
+    {
+        showCurrentPreset();
+        if (deleteArmedTicks > 0 && --deleteArmedTicks == 0)
+            deleteButton.setButtonText("Delete");
+        if (messageTicks > 0 && --messageTicks == 0)
+            messageLabel.setText({}, juce::dontSendNotification);
     }
 
     void FotosynthEditor::ControlsStrip::paint(juce::Graphics& g)
@@ -161,6 +297,20 @@ namespace fotosynth
     void FotosynthEditor::ControlsStrip::resized()
     {
         auto area = getLocalBounds().reduced(10, 8);
+
+        auto presetRow = area.removeFromTop(24);
+        area.removeFromTop(10);
+        presetLabel.setBounds(presetRow.removeFromLeft(46));
+        const auto nameArea = presetRow.removeFromLeft(juce::jmin(260, presetRow.getWidth() / 3));
+        presetBox.setBounds(nameArea);
+        nameEditor.setBounds(nameArea);
+        presetRow.removeFromLeft(8);
+        saveButton.setBounds(presetRow.removeFromLeft(56));
+        presetRow.removeFromLeft(6);
+        deleteButton.setBounds(presetRow.removeFromLeft(62));
+        flashGuardButton.setBounds(presetRow.removeFromRight(112));
+        messageLabel.setBounds(presetRow.reduced(10, 0));
+
         const int columns = knobs.size() + 2;
         constexpr int gap = 10;
         const int columnWidth = (area.getWidth() - gap * (columns - 1)) / columns;
@@ -454,6 +604,8 @@ namespace fotosynth
         // The status text changes slowly; the analysis strip is live.
         if (++tick % 3 == 0)
             updateStatusText();
+        if (tick % 8 == 0 && fotosynth.showControls.load())
+            controls.refresh();
         if (fotosynth.showAnalysis.load())
             repaint(analysisArea());
     }

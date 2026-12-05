@@ -1,0 +1,210 @@
+/*
+    Fotosynth - a music-reactive visualizer plugin.
+    Copyright (C) 2026 Eldrin. Licensed under GPLv3 or later.
+*/
+
+#include "PresetManager.h"
+#include "../Parameters.h"
+
+namespace fotosynth
+{
+    namespace
+    {
+        // Values are the parameters' real values: 0..1 for the sliders, a
+        // whole number for Symmetry, and an index for Scene and Palette.
+        struct FactoryPreset
+        {
+            const char* name;
+            int scene, palette, symmetry;
+            float react, chaos, trails, heat, brightness, vignette;
+        };
+
+        const FactoryPreset factoryPresets[] = {
+            //  name               scene palette sym  react chaos trails heat  bright vignette
+            { "Lagoon Drift",        0,    0,     0,  0.50f, 0.50f, 0.30f, 0.50f, 0.50f, 0.30f },
+            { "Voltage Mandala",     0,    7,    12,  1.00f, 1.00f, 0.00f, 0.00f, 0.50f, 0.00f },
+            { "Ember Bloom",         0,    1,     6,  0.70f, 0.65f, 0.55f, 0.75f, 0.50f, 0.35f },
+            { "Glass Cathedral",     1,    4,     0,  0.60f, 0.50f, 0.20f, 0.45f, 0.55f, 0.40f },
+            { "Borealis Vault",      1,    2,     6,  0.70f, 0.40f, 0.35f, 0.60f, 0.50f, 0.30f },
+            { "Night Transit",       2,    0,     0,  0.80f, 0.35f, 0.15f, 0.55f, 0.50f, 0.25f },
+            { "Neon Aperture",       2,    7,     8,  0.90f, 0.60f, 0.40f, 0.65f, 0.50f, 0.20f },
+            { "Lantern Plate",       3,    5,     0,  0.70f, 0.20f, 0.10f, 0.40f, 0.55f, 0.35f },
+            { "Frost Lattice",       3,    4,     4,  0.80f, 0.30f, 0.45f, 0.60f, 0.50f, 0.20f },
+            { "Graphite Study",      1,    6,     2,  0.50f, 0.55f, 0.00f, 0.25f, 0.55f, 0.45f },
+        };
+
+        const FactoryPreset* findFactory(const juce::String& name)
+        {
+            for (const auto& preset : factoryPresets)
+                if (name == preset.name)
+                    return &preset;
+            return nullptr;
+        }
+    }
+
+    PresetManager::PresetManager(juce::AudioProcessorValueTreeState& p) : parameters(p) {}
+
+    juce::File PresetManager::directory()
+    {
+        auto base = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+       #if JUCE_MAC
+        base = base.getChildFile("Application Support");
+       #endif
+        return base.getChildFile("Fotosynth").getChildFile("Presets");
+    }
+
+    juce::String PresetManager::cleanName(const juce::String& name)
+    {
+        return juce::File::createLegalFileName(name.trim()).substring(0, 60).trim();
+    }
+
+    juce::File PresetManager::fileFor(const juce::String& name) const
+    {
+        return directory().getChildFile(cleanName(name) + ".fotosynth");
+    }
+
+    bool PresetManager::isLookParameter(const juce::String& id)
+    {
+        return id != ParamID::flashGuard;
+    }
+
+    juce::StringArray PresetManager::factoryNames() const
+    {
+        juce::StringArray names;
+        for (const auto& preset : factoryPresets)
+            names.add(preset.name);
+        return names;
+    }
+
+    juce::StringArray PresetManager::userNames() const
+    {
+        juce::StringArray names;
+        for (const auto& file : directory().findChildFiles(juce::File::findFiles, false, "*.fotosynth"))
+            names.add(file.getFileNameWithoutExtension());
+        names.sortNatural();
+        return names;
+    }
+
+    bool PresetManager::isUserPreset(const juce::String& name) const
+    {
+        return name.isNotEmpty() && findFactory(name) == nullptr && fileFor(name).existsAsFile();
+    }
+
+    PresetManager::Values PresetManager::captureValues() const
+    {
+        Values values;
+        for (auto* parameter : parameters.processor.getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameter))
+                if (isLookParameter(ranged->getParameterID()))
+                    values[ranged->getParameterID()] = ranged->convertFrom0to1(ranged->getValue());
+        return values;
+    }
+
+    void PresetManager::applyValues(const Values& values)
+    {
+        for (const auto& [id, value] : values)
+        {
+            if (! isLookParameter(id))
+                continue;
+            if (auto* parameter = parameters.getParameter(id))
+            {
+                const float normalised = parameter->convertTo0to1(parameter->getNormalisableRange().snapToLegalValue(value));
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost(normalised);
+                parameter->endChangeGesture();
+            }
+        }
+        loadedValues = captureValues();
+    }
+
+    bool PresetManager::load(const juce::String& name)
+    {
+        Values values;
+
+        if (const auto* factory = findFactory(name))
+        {
+            values[ParamID::scene] = (float) factory->scene;
+            values[ParamID::palette] = (float) factory->palette;
+            values[ParamID::symmetry] = (float) factory->symmetry;
+            values[ParamID::react] = factory->react;
+            values[ParamID::chaos] = factory->chaos;
+            values[ParamID::trails] = factory->trails;
+            values[ParamID::heat] = factory->heat;
+            values[ParamID::brightness] = factory->brightness;
+            values[ParamID::vignette] = factory->vignette;
+        }
+        else
+        {
+            const auto xml = juce::parseXML(fileFor(name));
+            if (xml == nullptr || ! xml->hasTagName("FotosynthPreset"))
+                return false;
+            for (auto* entry : xml->getChildWithTagNameIterator("Parameter"))
+                values[entry->getStringAttribute("id")] = (float) entry->getDoubleAttribute("value");
+            if (values.empty())
+                return false;
+        }
+
+        applyValues(values);
+        current = name;
+        return true;
+    }
+
+    bool PresetManager::save(const juce::String& requestedName, juce::String& error)
+    {
+        const auto name = cleanName(requestedName);
+        if (name.isEmpty())
+        {
+            error = "Give the preset a name.";
+            return false;
+        }
+        if (findFactory(name) != nullptr)
+        {
+            error = "That is a built-in preset's name. Choose another.";
+            return false;
+        }
+
+        juce::XmlElement xml("FotosynthPreset");
+        xml.setAttribute("version", 1);
+        const auto values = captureValues();
+        for (const auto& [id, value] : values)
+        {
+            auto* entry = xml.createNewChildElement("Parameter");
+            entry->setAttribute("id", id);
+            entry->setAttribute("value", (double) value);
+        }
+
+        const auto folder = directory();
+        if (! folder.createDirectory().wasOk() || ! xml.writeTo(fileFor(name)))
+        {
+            error = "Could not write to " + folder.getFullPathName();
+            return false;
+        }
+
+        loadedValues = values;
+        current = name;
+        return true;
+    }
+
+    bool PresetManager::remove(const juce::String& name)
+    {
+        if (! isUserPreset(name) || ! fileFor(name).deleteFile())
+            return false;
+        if (current == name)
+            current.clear();
+        return true;
+    }
+
+    bool PresetManager::isModified() const
+    {
+        if (current.isEmpty() || loadedValues.empty())
+            return false;
+        const auto now = captureValues();
+        for (const auto& [id, value] : loadedValues)
+        {
+            const auto found = now.find(id);
+            if (found != now.end() && std::abs(found->second - value) > 1.0e-4f)
+                return true;
+        }
+        return false;
+    }
+}

@@ -41,13 +41,16 @@ namespace fotosynth
             int startWidth = 0, startHeight = 0;
         };
 
-        /// A row of sliders for the look, each attached to its host parameter.
+        /// The controls: a preset row, then a slider for each look parameter.
         class ControlsStrip final : public juce::Component
         {
         public:
-            explicit ControlsStrip(juce::AudioProcessorValueTreeState&);
+            ControlsStrip(juce::AudioProcessorValueTreeState&, PresetManager&);
             void paint(juce::Graphics&) override;
             void resized() override;
+
+            /// Called a few times a second to keep the preset row up to date.
+            void refresh();
 
         private:
             struct Knob
@@ -63,6 +66,24 @@ namespace fotosynth
                 juce::ComboBox box;
                 std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
             };
+
+            void rebuildPresetMenu();
+            void showCurrentPreset();
+            void beginNaming();
+            void endNaming(bool save);
+            void deleteClicked();
+
+            PresetManager& presets;
+
+            juce::Label presetLabel, messageLabel;
+            juce::ComboBox presetBox;
+            juce::TextEditor nameEditor;
+            juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
+            juce::ToggleButton flashGuardButton { "Flash guard" };
+            std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
+            juce::StringArray menuNames;
+            juce::String shownText;
+            int deleteArmedTicks = 0, messageTicks = 0;
 
             juce::OwnedArray<Knob> knobs;
             Menu sceneMenu, paletteMenu;
@@ -81,7 +102,7 @@ namespace fotosynth
 
         static constexpr int statusHeight = 24;
         static constexpr int analysisHeight = 84;
-        static constexpr int controlsHeight = 58;
+        static constexpr int controlsHeight = 92;
 
         FotosynthProcessor& fotosynth;
 
