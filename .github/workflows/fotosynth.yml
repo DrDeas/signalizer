@@ -32,6 +32,11 @@ jobs:
         if: failure()
         run: cat Fotosynth/build/auval.log || true
 
+      - name: Analyzer tests
+        run: |
+          cmake --build Fotosynth/build --target FotosynthTests
+          ctest --test-dir Fotosynth/build --output-on-failure
+
       - name: Check the bundles
         run: |
           A=Fotosynth/build/Fotosynth_artefacts/Release
@@ -58,3 +63,8 @@ jobs:
         run: |
           cmake -S Fotosynth -B Fotosynth/build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build Fotosynth/build
+
+      - name: Analyzer tests
+        run: |
+          cmake --build Fotosynth/build --target FotosynthTests
+          ctest --test-dir Fotosynth/build --output-on-failure

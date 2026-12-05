@@ -8,6 +8,14 @@
 
 namespace fotosynth
 {
+    namespace
+    {
+        constexpr int timerHz = 30;
+        const juce::Colour panelColour { 0xff11121a };
+        const juce::Colour trackColour { 0xff23252f };
+        const juce::Colour textColour { 0xc0ffffff };
+    }
+
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
         : AudioProcessorEditor(&p), fotosynth(p)
     {
@@ -27,10 +35,16 @@ namespace fotosynth
             auto* brightness = brightnessValue;
             metalView->setFrameSource([snapshot, react, brightness]
             {
+                const auto relaxed = std::memory_order_relaxed;
                 FrameInputs inputs;
-                inputs.level = snapshot->level.load(std::memory_order_relaxed);
-                inputs.react = react->load(std::memory_order_relaxed);
-                inputs.brightness = brightness->load(std::memory_order_relaxed);
+                inputs.level = snapshot->level.load(relaxed);
+                inputs.bass = snapshot->bass.load(relaxed);
+                inputs.mid = snapshot->mid.load(relaxed);
+                inputs.high = snapshot->high.load(relaxed);
+                inputs.kicks = snapshot->kicks.load(relaxed);
+                inputs.kickStrength = snapshot->kickStrength.load(relaxed);
+                inputs.react = react->load(relaxed);
+                inputs.brightness = brightness->load(relaxed);
                 return inputs;
             });
             metalHost.setView(metalView->nativeView());
@@ -46,9 +60,9 @@ namespace fotosynth
        #endif
 
         setResizable(true, true);
-        setResizeLimits(480, 270 + statusHeight, 7680, 4320 + statusHeight);
+        setResizeLimits(480, 270 + statusHeight + analysisHeight, 7680, 4320 + statusHeight + analysisHeight);
         setSize(fotosynth.editorWidth.load(), fotosynth.editorHeight.load());
-        startTimerHz(10);
+        startTimerHz(timerHz);
     }
 
     FotosynthEditor::~FotosynthEditor()
@@ -63,9 +77,46 @@ namespace fotosynth
        #endif
     }
 
+    juce::Rectangle<int> FotosynthEditor::statusArea() const
+    {
+        return getLocalBounds().removeFromBottom(statusHeight);
+    }
+
+    juce::Rectangle<int> FotosynthEditor::analysisArea() const
+    {
+        if (! fotosynth.showAnalysis.load())
+            return {};
+        return getLocalBounds().withTrimmedBottom(statusHeight).removeFromBottom(analysisHeight);
+    }
+
     juce::Rectangle<int> FotosynthEditor::pictureArea() const
     {
-        return getLocalBounds().withTrimmedBottom(statusHeight);
+        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight());
+    }
+
+    void FotosynthEditor::layoutPicture()
+    {
+       #if JUCE_MAC
+        metalHost.setBounds(pictureArea());
+       #endif
+    }
+
+    void FotosynthEditor::resized()
+    {
+        layoutPicture();
+        fotosynth.editorWidth.store(getWidth());
+        fotosynth.editorHeight.store(getHeight());
+    }
+
+    void FotosynthEditor::mouseUp(const juce::MouseEvent& event)
+    {
+        // Clicking the status line shows or hides the analysis strip.
+        if (statusArea().contains(event.getPosition()))
+        {
+            fotosynth.showAnalysis.store(! fotosynth.showAnalysis.load());
+            layoutPicture();
+            repaint();
+        }
     }
 
     void FotosynthEditor::paint(juce::Graphics& g)
@@ -83,30 +134,90 @@ namespace fotosynth
             g.drawFittedText(rendererNote, pictureArea().reduced(20), juce::Justification::centred, 3);
         }
 
-        auto status = getLocalBounds().removeFromBottom(statusHeight);
-        g.setColour(juce::Colour(0xff11121a));
+        if (auto analysis = analysisArea(); ! analysis.isEmpty())
+            paintAnalysis(g, analysis);
+
+        const auto status = statusArea();
+        g.setColour(panelColour);
         g.fillRect(status);
-        g.setColour(juce::Colours::white.withAlpha(0.75f));
+        g.setColour(textColour);
         g.setFont(juce::FontOptions(12.0f));
-        g.drawText(statusText, status.reduced(8, 0), juce::Justification::centredLeft, true);
+        // The toggle sits at the right, clear of the resize corner.
+        auto textArea = status.reduced(8, 0).withTrimmedRight(18);
+        const juce::String toggle = fotosynth.showAnalysis.load() ? "hide analysis" : "show analysis";
+        g.drawText(toggle, textArea.removeFromRight(96), juce::Justification::centredRight);
+        g.drawText(statusText, textArea, juce::Justification::centredLeft, true);
     }
 
-    void FotosynthEditor::resized()
-    {
-       #if JUCE_MAC
-        metalHost.setBounds(pictureArea());
-       #endif
-        fotosynth.editorWidth.store(getWidth());
-        fotosynth.editorHeight.store(getHeight());
-    }
-
-    void FotosynthEditor::timerCallback()
+    void FotosynthEditor::paintAnalysis(juce::Graphics& g, juce::Rectangle<int> area)
     {
         const auto& snapshot = fotosynth.snapshot;
+        const auto relaxed = std::memory_order_relaxed;
 
-        const auto blocks = snapshot.blocks.load(std::memory_order_relaxed);
-        ticksSinceAudio = blocks != lastBlocks ? 0 : ticksSinceAudio + 1;
-        lastBlocks = blocks;
+        g.setColour(juce::Colour(0xff0b0c12));
+        g.fillRect(area);
+        g.setFont(juce::FontOptions(11.0f));
+
+        auto content = area.reduced(10, 8);
+        const int rowHeight = content.getHeight() / 4;
+
+        // Left half: one meter per row.
+        auto meters = content.removeFromLeft(content.getWidth() / 2).withTrimmedRight(16);
+        const auto meter = [&g, &meters, rowHeight](const juce::String& label, float value, juce::Colour colour)
+        {
+            auto row = meters.removeFromTop(rowHeight).reduced(0, 3);
+            g.setColour(textColour);
+            g.drawText(label, row.removeFromLeft(44), juce::Justification::centredLeft);
+            g.setColour(trackColour);
+            g.fillRect(row);
+            g.setColour(colour);
+            g.fillRect(row.withWidth(juce::roundToInt((float) row.getWidth() * juce::jlimit(0.0f, 1.0f, value))));
+        };
+        meter("level", snapshot.level.load(relaxed), juce::Colour(0xffb8c0cc));
+        meter("bass", snapshot.bass.load(relaxed), juce::Colour(0xffe8703a));
+        meter("mid", snapshot.mid.load(relaxed), juce::Colour(0xff3fb6a8));
+        meter("high", snapshot.high.load(relaxed), juce::Colour(0xff7aa8f0));
+
+        // Right half: hit lamps, then the host's beat and bar position.
+        auto lamps = content.removeFromTop(rowHeight * 2);
+        const auto lamp = [&g, &lamps](const juce::String& label, float brightness, juce::Colour colour)
+        {
+            auto cell = lamps.removeFromLeft(110);
+            auto dot = cell.removeFromLeft(cell.getHeight()).reduced(7).toFloat();
+            g.setColour(trackColour);
+            g.fillEllipse(dot);
+            g.setColour(colour.withAlpha(juce::jlimit(0.0f, 1.0f, brightness)));
+            g.fillEllipse(dot);
+            g.setColour(textColour);
+            g.drawText(label, cell, juce::Justification::centredLeft);
+        };
+        lamp("kick " + juce::String(snapshot.kicks.load(relaxed)), kickLamp, juce::Colour(0xffe8703a));
+        lamp("accent " + juce::String(snapshot.accents.load(relaxed)), accentLamp, juce::Colour(0xfff2d15c));
+
+        const bool timeline = snapshot.hasTimeline.load(relaxed);
+        const auto phase = [&g, &content, rowHeight, timeline](const juce::String& label, float value, int divisions)
+        {
+            auto row = content.removeFromTop(rowHeight).reduced(0, 3);
+            g.setColour(textColour.withAlpha(timeline ? 0.75f : 0.35f));
+            g.drawText(label, row.removeFromLeft(44), juce::Justification::centredLeft);
+            g.setColour(trackColour);
+            g.fillRect(row);
+            if (! timeline)
+                return;
+            g.setColour(juce::Colour(0xff9a8cf0));
+            g.fillRect(row.withWidth(juce::roundToInt((float) row.getWidth() * juce::jlimit(0.0f, 1.0f, value))));
+            g.setColour(juce::Colour(0xff0b0c12));
+            for (int i = 1; i < divisions; ++i)
+                g.fillRect(row.getX() + row.getWidth() * i / divisions, row.getY(), 1, row.getHeight());
+        };
+        phase("beat", snapshot.beatPhase.load(relaxed), 1);
+        phase("bar", snapshot.barPhase.load(relaxed), snapshot.beatsPerBar.load(relaxed));
+    }
+
+    void FotosynthEditor::updateStatusText()
+    {
+        const auto& snapshot = fotosynth.snapshot;
+        const auto relaxed = std::memory_order_relaxed;
 
         juce::String text;
         text << "Fotosynth " << FOTOSYNTH_VERSION_STRING << "  |  " << rendererNote;
@@ -120,24 +231,52 @@ namespace fotosynth
         }
        #endif
 
-        if (ticksSinceAudio > 10)
+        if (ticksSinceAudio > timerHz)
         {
             text << "  |  waiting for audio";
         }
         else
         {
-            text << "  |  level " << juce::String(snapshot.level.load(std::memory_order_relaxed), 2)
+            text << "  |  level " << juce::String(snapshot.level.load(relaxed), 2)
                  << "  " << juce::String(snapshot.sampleRate.load() / 1000.0, 1) << " kHz";
-            const float bpm = snapshot.bpm.load(std::memory_order_relaxed);
+            const float bpm = snapshot.bpm.load(relaxed);
             if (bpm > 0.0f)
                 text << "  " << juce::String(bpm, 1) << " bpm"
-                     << (snapshot.playing.load(std::memory_order_relaxed) ? " playing" : " stopped");
+                     << (snapshot.playing.load(relaxed) ? " playing" : " stopped");
         }
 
         if (text != statusText)
         {
             statusText = text;
-            repaint(getLocalBounds().removeFromBottom(statusHeight));
+            repaint(statusArea());
         }
+    }
+
+    void FotosynthEditor::timerCallback()
+    {
+        const auto& snapshot = fotosynth.snapshot;
+        const auto relaxed = std::memory_order_relaxed;
+
+        const auto blocks = snapshot.blocks.load(relaxed);
+        ticksSinceAudio = blocks != lastBlocks ? 0 : ticksSinceAudio + 1;
+        lastBlocks = blocks;
+
+        const auto kicks = snapshot.kicks.load(relaxed);
+        const auto accents = snapshot.accents.load(relaxed);
+        if (haveCounts && kicks != lastKicks)
+            kickLamp = 1.0f;
+        if (haveCounts && accents != lastAccents)
+            accentLamp = 1.0f;
+        lastKicks = kicks;
+        lastAccents = accents;
+        haveCounts = true;
+        kickLamp *= 0.75f;
+        accentLamp *= 0.85f;
+
+        // The status text changes slowly; the analysis strip is live.
+        if (++tick % 3 == 0)
+            updateStatusText();
+        if (fotosynth.showAnalysis.load())
+            repaint(analysisArea());
     }
 }

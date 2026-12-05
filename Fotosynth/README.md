@@ -9,9 +9,10 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 1 of the first release: the plugin skeleton. One test picture (warped smoke
-that swells with the audio level), two host parameters (React, Brightness) and a
-status line that reports the renderer, frame rate, audio level and host tempo.
+Step 2 of the first release: the plugin skeleton plus audio analysis. One test
+picture (warped smoke driven by bass, mids, highs and kicks), two host parameters
+(React, Brightness) and a status line. Click the status line to show the analysis
+strip: band meters, kick and accent lamps, and the host's beat and bar position.
 
 ## Build and install on a Mac
 
@@ -30,6 +31,7 @@ only targets this Mac's processor.
 - `CMakeLists.txt` - the build; uses the JUCE submodule in `../External/juce`
 - `Source/PluginProcessor.*` - audio side: publishes a lock-free snapshot for the picture
 - `Source/PluginEditor.*` - the window: hosts the Metal view and the status line
+- `Source/Analysis/Analyzer.*` - band envelopes and kick detection; plain C++, tested in `Tests/`
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/MetalView.*` - the Metal renderer, behind a plain C++ interface
 - `scripts/build-mac.sh` - build, sign, install and validate

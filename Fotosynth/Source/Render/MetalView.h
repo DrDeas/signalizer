@@ -19,6 +19,9 @@ namespace fotosynth
     struct FrameInputs
     {
         float level = 0.0f;      ///< smoothed audio level, 0..1
+        float bass = 0.0f, mid = 0.0f, high = 0.0f; ///< band envelopes, 0..1
+        unsigned int kicks = 0;  ///< running count of low-band hits
+        float kickStrength = 0.0f;
         float react = 0.5f;      ///< React parameter, 0..1
         float brightness = 0.5f; ///< Brightness parameter, 0..1
     };

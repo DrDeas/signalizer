@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(Fotosynth VERSION 0.1.0 LANGUAGES C CXX)
+project(Fotosynth VERSION 0.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -44,7 +44,8 @@ juce_add_plugin(Fotosynth
 target_sources(Fotosynth PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
-    Source/Parameters.cpp)
+    Source/Parameters.cpp
+    Source/Analysis/Analyzer.cpp)
 
 if(APPLE)
     target_sources(Fotosynth PRIVATE Source/Render/MetalView.mm)
@@ -68,3 +69,11 @@ target_link_libraries(Fotosynth
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# The analyzer has no JUCE dependency, so its tests are a plain executable:
+#   cmake --build <build dir> --target FotosynthTests && ctest --test-dir <build dir>
+enable_testing()
+add_executable(FotosynthTests EXCLUDE_FROM_ALL
+    Tests/AnalyzerTests.cpp
+    Source/Analysis/Analyzer.cpp)
+add_test(NAME FotosynthAnalyzer COMMAND FotosynthTests)

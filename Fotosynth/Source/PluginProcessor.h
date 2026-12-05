@@ -7,6 +7,7 @@
 
 #include <atomic>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "Analysis/Analyzer.h"
 
 namespace fotosynth
 {
@@ -15,8 +16,17 @@ namespace fotosynth
     struct AudioSnapshot
     {
         std::atomic<float> level { 0.0f };       ///< smoothed peak, 0..1
+        std::atomic<float> bass { 0.0f }, mid { 0.0f }, high { 0.0f }; ///< band envelopes, 0..1
+        std::atomic<std::uint32_t> kicks { 0 };   ///< counts low-band hits
+        std::atomic<std::uint32_t> accents { 0 }; ///< counts strong hits and hits after a rest
+        std::atomic<float> kickStrength { 0.0f };
+
         std::atomic<float> bpm { 0.0f };         ///< host tempo, 0 when unknown
         std::atomic<bool> playing { false };     ///< host transport state
+        std::atomic<bool> hasTimeline { false }; ///< true when the host reports bar and beat position
+        std::atomic<float> beatPhase { 0.0f };   ///< 0..1 through the current beat
+        std::atomic<float> barPhase { 0.0f };    ///< 0..1 through the current bar
+        std::atomic<int> beatsPerBar { 4 };
         std::atomic<double> sampleRate { 0.0 };
         std::atomic<int> blockSize { 0 };
         std::atomic<std::uint32_t> blocks { 0 }; ///< counts processed blocks
@@ -58,10 +68,12 @@ namespace fotosynth
         /// Editor size, kept here so it survives closing the window and is
         /// saved with the session.
         std::atomic<int> editorWidth { 960 }, editorHeight { 564 };
+        std::atomic<bool> showAnalysis { false };
 
     private:
-        float levelState = 0.0f;
-        float releasePerSample = 0.0f;
+        void readHostTimeline();
+
+        Analyzer analyzer;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FotosynthProcessor)
     };

@@ -18,6 +18,7 @@
 namespace
 {
     // Must match `Uniforms` in the shader source below, field for field.
+    // Twelve floats, 48 bytes, in both.
     struct Uniforms
     {
         float resolution[2];
@@ -26,6 +27,10 @@ namespace
         float flow;
         float react;
         float brightness;
+        float bass;
+        float mid;
+        float high;
+        float kick;
         float padding;
     };
 
@@ -43,6 +48,10 @@ struct Uniforms
     float flow;
     float react;
     float brightness;
+    float bass;
+    float mid;
+    float high;
+    float kick;
     float padding;
 };
 
@@ -100,10 +109,10 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     float2 uv = (in.uv - 0.5) * float2(aspect, 1.0) * 3.0;
     float t = u.flow;
 
-    // Domain-warped smoke: the audio level deepens the warp.
+    // Domain-warped smoke: the bass deepens the warp.
     float2 q = float2(fbm(uv + float2(0.0, t * 0.25)),
                       fbm(uv + float2(5.2, -t * 0.20)));
-    float warp = 1.5 + 2.5 * u.level * u.react;
+    float warp = 1.5 + 2.5 * u.bass * u.react;
     float2 r = float2(fbm(uv + warp * q + float2(1.7, 9.2) + 0.150 * t),
                       fbm(uv + warp * q + float2(8.3, 2.8) - 0.126 * t));
     float f = fbm(uv + warp * r);
@@ -113,8 +122,12 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     float3 accent = float3(0.95, 0.62, 0.25);
 
     float3 colour = mix(background, mid, smoothstep(0.20, 0.75, f));
-    colour = mix(colour, accent, smoothstep(0.55, 1.00, length(r)) * (0.35 + 0.65 * u.level));
-    colour *= (0.6 + 1.8 * u.brightness) * (0.75 + 0.6 * u.level * u.react);
+    colour = mix(colour, accent, smoothstep(0.55, 1.00, length(r)) * (0.35 + 0.65 * u.mid));
+
+    // The highs sharpen the fine detail; a kick pushes light through the folds.
+    float detail = fbm(uv * 4.0 + warp * r + float2(t * 0.3, 0.0));
+    colour += accent * 0.25 * u.high * u.react * smoothstep(0.55, 0.90, detail);
+    colour *= (0.6 + 1.8 * u.brightness) * (0.80 + 0.45 * u.kick * u.react);
 
     float2 v = in.uv - 0.5;
     colour *= 1.0 - 0.6 * dot(v, v);
@@ -139,6 +152,10 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     CFTimeInterval _statsWindowStart;
     int _statsWindowFrames;
     float _smoothedLevel;
+    float _bass, _mid, _high;
+    float _kickPulse;
+    unsigned int _lastKicks;
+    bool _haveKickCount;
     float _flow;
     fotosynth::RenderStats _stats;
 }
@@ -217,8 +234,20 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     const float rate = target > _smoothedLevel ? 30.0f : 6.0f;
     _smoothedLevel += (target - _smoothedLevel) * (1.0f - std::exp(-rate * dt));
 
-    // Motion runs on its own clock, which the music pushes forward.
-    _flow += dt * (0.6f + 3.0f * _smoothedLevel * inputs.react);
+    const float bandBlend = 1.0f - std::exp(-18.0f * dt);
+    _bass += (std::min(1.0f, std::max(0.0f, inputs.bass)) - _bass) * bandBlend;
+    _mid += (std::min(1.0f, std::max(0.0f, inputs.mid)) - _mid) * bandBlend;
+    _high += (std::min(1.0f, std::max(0.0f, inputs.high)) - _high) * bandBlend;
+
+    // Each new kick sets a pulse that fades over about a third of a second.
+    if (_haveKickCount && inputs.kicks != _lastKicks)
+        _kickPulse = std::max(_kickPulse, 0.5f + 0.5f * std::min(1.0f, inputs.kickStrength));
+    _lastKicks = inputs.kicks;
+    _haveKickCount = true;
+    _kickPulse *= std::exp(-7.0f * dt);
+
+    // Motion runs on its own clock, which the mids push forward and a kick nudges.
+    _flow += dt * (0.6f + (2.2f * _mid + 1.5f * _kickPulse) * inputs.react);
 
     const CGSize size = view.drawableSize;
     Uniforms uniforms {};
@@ -229,6 +258,10 @@ fragment float4 fs_fragment(VertexOut in [[stage_in]], constant Uniforms& u [[bu
     uniforms.flow = _flow;
     uniforms.react = inputs.react;
     uniforms.brightness = inputs.brightness;
+    uniforms.bass = _bass;
+    uniforms.mid = _mid;
+    uniforms.high = _high;
+    uniforms.kick = _kickPulse;
 
     id<MTLCommandBuffer> commandBuffer = [_queue commandBuffer];
     id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];

@@ -1,0 +1,196 @@
+/*
+    Fotosynth - a music-reactive visualizer plugin.
+    Copyright (C) 2026 Eldrin. Licensed under GPLv3 or later.
+*/
+
+#include "Analyzer.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace fotosynth
+{
+    namespace
+    {
+        constexpr double pi = 3.14159265358979323846;
+        constexpr double butterworthQ = 0.70710678118654752440;
+
+        // Below this (about -54 dBFS) a band counts as silent, so noise
+        // is never stretched up to full scale.
+        constexpr float silenceFloor = 0.002f;
+        constexpr float relativeFloor = 0.1f;
+    }
+
+    void Analyzer::Biquad::setLowPass(double sampleRate, double frequency)
+    {
+        const double w = 2.0 * pi * std::min(frequency, sampleRate * 0.45) / sampleRate;
+        const double alpha = std::sin(w) / (2.0 * butterworthQ);
+        const double c = std::cos(w);
+        const double a0 = 1.0 + alpha;
+        b0 = (float) ((1.0 - c) * 0.5 / a0);
+        b1 = (float) ((1.0 - c) / a0);
+        b2 = b0;
+        a1 = (float) (-2.0 * c / a0);
+        a2 = (float) ((1.0 - alpha) / a0);
+    }
+
+    void Analyzer::Biquad::setHighPass(double sampleRate, double frequency)
+    {
+        const double w = 2.0 * pi * std::min(frequency, sampleRate * 0.45) / sampleRate;
+        const double alpha = std::sin(w) / (2.0 * butterworthQ);
+        const double c = std::cos(w);
+        const double a0 = 1.0 + alpha;
+        b0 = (float) ((1.0 + c) * 0.5 / a0);
+        b1 = (float) (-(1.0 + c) / a0);
+        b2 = b0;
+        a1 = (float) (-2.0 * c / a0);
+        a2 = (float) ((1.0 - alpha) / a0);
+    }
+
+    float Analyzer::Band::normalised(float loudestReference) const
+    {
+        // Each band is measured against its own recent maximum, but never
+        // against less than a tenth of the loudest band's: otherwise the
+        // faint leakage of a bass note would read as full-scale treble.
+        const float floor = std::max(silenceFloor, loudestReference * relativeFloor);
+        return std::min(1.0f, envelope / std::max(reference, floor));
+    }
+
+    float Analyzer::coefficient(double seconds, double sampleRate)
+    {
+        return (float) std::exp(-1.0 / (seconds * sampleRate));
+    }
+
+    void Analyzer::prepare(double sampleRate)
+    {
+        rate = sampleRate > 1000.0 ? sampleRate : 48000.0;
+
+        low1.setLowPass(rate, 150.0);
+        low2.setLowPass(rate, 150.0);
+        midHigh.setHighPass(rate, 150.0);
+        midHigh2.setHighPass(rate, 150.0);
+        midLow.setLowPass(rate, 2500.0);
+        midLow2.setLowPass(rate, 2500.0);
+        high1.setHighPass(rate, 2500.0);
+        high2.setHighPass(rate, 2500.0);
+        for (auto* filter : { &low1, &low2, &midHigh, &midHigh2, &midLow, &midLow2, &high1, &high2 })
+            filter->reset();
+
+        attack = coefficient(0.003, rate);
+        release = coefficient(0.140, rate);
+        referenceDecay = coefficient(6.0, rate);
+        levelRelease = coefficient(0.250, rate);
+
+        kickFastAttack = coefficient(0.001, rate);
+        kickFastRelease = coefficient(0.050, rate);
+        kickSlowCoefficient = coefficient(0.400, rate);
+        holdLength = (int) (0.012 * rate);
+        minimumGap = (int) (0.090 * rate);
+        restGap = (int) (1.2 * rate);
+
+        bassBand = midBand = highBand = Band {};
+        levelEnvelope = 0;
+        kickFast = kickSlow = 0;
+        armed = true;
+        holdRemaining = 0;
+        holdPeak = 0;
+        samplesSinceKick = restGap;
+        averagePeak = 0;
+        current = Reading {};
+    }
+
+    void Analyzer::follow(Band& band, float rectified) const
+    {
+        const float c = rectified > band.envelope ? attack : release;
+        band.envelope = rectified + (band.envelope - rectified) * c;
+        band.reference = std::max(band.envelope, band.reference * referenceDecay);
+    }
+
+    void Analyzer::detectKick(float lowRectified)
+    {
+        const float c = lowRectified > kickFast ? kickFastAttack : kickFastRelease;
+        kickFast = lowRectified + (kickFast - lowRectified) * c;
+        kickSlow = kickFast + (kickSlow - kickFast) * kickSlowCoefficient;
+
+        if (samplesSinceKick < restGap * 4)
+            ++samplesSinceKick;
+
+        const float reference = std::max(bassBand.reference, silenceFloor);
+
+        if (holdRemaining > 0)
+        {
+            // A hit was seen: wait a few milliseconds for it to peak, so
+            // its strength is measured at the top instead of on the way up.
+            holdPeak = std::max(holdPeak, kickFast);
+            if (--holdRemaining == 0)
+            {
+                // An accent is a hit clearly louder than the recent ones,
+                // or the first hit after a rest.
+                const bool afterRest = samplesSinceKick >= restGap;
+                if (afterRest || averagePeak <= 0.0f)
+                    averagePeak = holdPeak;
+                const bool strong = holdPeak > averagePeak * 1.2f;
+
+                current.kickStrength = std::min(1.0f, holdPeak / reference);
+                ++current.kicks;
+                if (afterRest || strong)
+                    ++current.accents;
+
+                averagePeak += (holdPeak - averagePeak) * 0.3f;
+                samplesSinceKick = 0;
+            }
+            return;
+        }
+
+        if (armed)
+        {
+            const bool rising = kickFast > kickSlow * 1.3f + 0.05f * reference;
+            // Loud enough to matter, both absolutely and beside the other
+            // bands: the faint low thump of a mid-range note starting is not a kick.
+            const float loudest = std::max({ bassBand.reference, midBand.reference, highBand.reference });
+            const bool audible = kickFast > silenceFloor * 2.0f && kickFast > loudest * 0.15f;
+            if (rising && audible && samplesSinceKick >= minimumGap)
+            {
+                armed = false;
+                holdRemaining = std::max(1, holdLength);
+                holdPeak = kickFast;
+            }
+        }
+        else if (kickFast < kickSlow * 1.1f)
+        {
+            armed = true;
+        }
+    }
+
+    void Analyzer::process(const float* left, const float* right, int numSamples)
+    {
+        if (left == nullptr)
+            return;
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float x = right != nullptr ? 0.5f * (left[i] + right[i]) : left[i];
+            if (! std::isfinite(x))
+                x = 0.0f;
+
+            const float low = low2.tick(low1.tick(x));
+            const float mid = midLow2.tick(midLow.tick(midHigh2.tick(midHigh.tick(x))));
+            const float high = high2.tick(high1.tick(x));
+
+            const float lowRectified = std::fabs(low);
+            follow(bassBand, lowRectified);
+            follow(midBand, std::fabs(mid));
+            follow(highBand, std::fabs(high));
+            detectKick(lowRectified);
+
+            const float magnitude = std::fabs(x);
+            levelEnvelope = magnitude > levelEnvelope ? magnitude : levelEnvelope * levelRelease;
+        }
+
+        current.level = std::min(1.0f, levelEnvelope);
+        const float loudest = std::max({ bassBand.reference, midBand.reference, highBand.reference });
+        current.bass = bassBand.normalised(loudest);
+        current.mid = midBand.normalised(loudest);
+        current.high = highBand.normalised(loudest);
+    }
+}

@@ -23,12 +23,20 @@ namespace fotosynth
 
         void paint(juce::Graphics&) override;
         void resized() override;
+        void mouseUp(const juce::MouseEvent&) override;
 
     private:
         void timerCallback() override;
+        void layoutPicture();
+        void paintAnalysis(juce::Graphics&, juce::Rectangle<int>);
+        void updateStatusText();
+
+        juce::Rectangle<int> statusArea() const;
+        juce::Rectangle<int> analysisArea() const;
         juce::Rectangle<int> pictureArea() const;
 
         static constexpr int statusHeight = 24;
+        static constexpr int analysisHeight = 84;
 
         FotosynthProcessor& fotosynth;
         std::atomic<float>* reactValue = nullptr;
@@ -43,6 +51,12 @@ namespace fotosynth
         juce::String statusText;
         std::uint32_t lastBlocks = 0;
         int ticksSinceAudio = 0;
+        int tick = 0;
+
+        // Lamps in the analysis strip: set to 1 on a hit, then fade.
+        std::uint32_t lastKicks = 0, lastAccents = 0;
+        bool haveCounts = false;
+        float kickLamp = 0.0f, accentLamp = 0.0f;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FotosynthEditor)
     };
