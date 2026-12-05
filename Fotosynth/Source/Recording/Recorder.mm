@@ -128,7 +128,7 @@
         },
     };
     AVAssetWriterInput* videoInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:videoSettings];
-    videoInput.expectsMediaDataInRealTime = ! _waitsForEncoder;
+    videoInput.expectsMediaDataInRealTime = YES;
 
     NSDictionary* bufferAttributes = @{
         (NSString*) kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
@@ -153,7 +153,7 @@
         AVEncoderBitRateKey: @(fotosynth::audioBitRate),
     };
     AVAssetWriterInput* audioInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:audioSettings];
-    audioInput.expectsMediaDataInRealTime = ! _waitsForEncoder;
+    audioInput.expectsMediaDataInRealTime = YES;
 
     if (! [writer canAddInput:videoInput] || ! [writer canAddInput:audioInput])
         return fail(@"this Mac cannot encode that video size");
@@ -215,12 +215,16 @@
     return YES;
 }
 
-/// For a take that is not live: gives the encoder up to five seconds to be ready for more.
+/// For a take that is not live: gives the encoder up to two seconds to be ready for more.
+///
+/// The writer's inputs stay in their real-time mode even then. In the
+/// other mode the writer refuses one track until the other catches up,
+/// which deadlocks a caller that feeds sound and picture in turn.
 - (void)waitFor:(AVAssetWriterInput*)input
 {
     if (! _waitsForEncoder)
         return;
-    for (int i = 0; i < 5000 && ! input.readyForMoreMediaData && _writer.status == AVAssetWriterStatusWriting; ++i)
+    for (int i = 0; i < 2000 && ! input.readyForMoreMediaData && _writer.status == AVAssetWriterStatusWriting; ++i)
         usleep(1000);
 }
 
