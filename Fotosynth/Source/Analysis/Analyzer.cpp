@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace fotosynth
 {
@@ -95,7 +96,10 @@ namespace fotosynth
         holdRemaining = 0;
         holdPeak = 0;
         samplesSinceKick = restGap;
-        averagePeak = 0;
+        std::fill(std::begin(recentPeaks), std::end(recentPeaks), 0.0f);
+        recentIndex = 0;
+        accentGap = (int) (1.0 * rate);
+        samplesSinceAccent = accentGap;
         current = Reading {};
     }
 
@@ -114,6 +118,8 @@ namespace fotosynth
 
         if (samplesSinceKick < restGap * 4)
             ++samplesSinceKick;
+        if (samplesSinceAccent < accentGap)
+            ++samplesSinceAccent;
 
         const float reference = std::max(bassBand.reference, silenceFloor);
 
@@ -124,22 +130,27 @@ namespace fotosynth
             holdPeak = std::max(holdPeak, kickFast);
             if (--holdRemaining == 0)
             {
-                // An accent is a hit clearly louder than the recent ones,
-                // or the first hit after a rest.
+                // An accent is the first hit after a rest, or a hit louder than
+                // every one of the last few. Measuring against the loudest
+                // recent hit keeps accents rare whatever the pattern, and they
+                // are never closer together than a second.
                 const bool afterRest = samplesSinceKick >= restGap;
-                if (afterRest || averagePeak <= 0.0f)
-                    averagePeak = holdPeak;
-                const bool strong = holdPeak > averagePeak * 1.2f;
+                if (afterRest)
+                    std::fill(std::begin(recentPeaks), std::end(recentPeaks), 0.0f);
+
+                const float loudestRecent = *std::max_element(std::begin(recentPeaks), std::end(recentPeaks));
+                const bool strong = holdPeak > loudestRecent * 1.05f && samplesSinceAccent >= accentGap;
 
                 current.kickStrength = std::min(1.0f, holdPeak / reference);
                 ++current.kicks;
                 if (afterRest || strong)
+                {
                     ++current.accents;
+                    samplesSinceAccent = 0;
+                }
 
-                // The yardstick rises quickly and falls slowly, so it tracks the
-                // loud hits: when kicks alternate with softer bass notes, the
-                // kicks are the norm, not an accent every time.
-                averagePeak += (holdPeak - averagePeak) * (holdPeak > averagePeak ? 0.5f : 0.08f);
+                recentPeaks[recentIndex] = holdPeak;
+                recentIndex = (recentIndex + 1) % (int) std::size(recentPeaks);
                 samplesSinceKick = 0;
             }
             return;

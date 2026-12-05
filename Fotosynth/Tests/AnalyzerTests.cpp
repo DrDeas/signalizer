@@ -206,6 +206,27 @@ int main()
     }
 
     {
+        // A long run of kicks whose loudness wanders by a few percent.
+        Signal signal(48000.0, 32.0);
+        std::mt19937 random(21);
+        std::uniform_real_distribution<float> wander(0.76f, 0.84f);
+        for (int i = 0; i < 64; ++i)
+            signal.addKick(i * 0.5, wander(random));
+        const auto r = run(signal);
+        check(r.kicks == 64 && r.accents <= 6,
+              "steady kicks with slight variation give few accents: got " + to_string(r.accents) + " of " + to_string(r.kicks));
+    }
+
+    {
+        // However the hits fall, accents are at least a second apart.
+        Signal signal(48000.0, 10.0);
+        for (int i = 0; i < 80; ++i)
+            signal.addKick(i * 0.125, 0.2f + 0.008f * (float) i);
+        const auto r = run(signal);
+        check(r.accents <= 11, "ever-louder rapid hits: at most one accent a second, got " + to_string(r.accents));
+    }
+
+    {
         Signal bad(48000.0, 1.0);
         bad.addKick(0.1, 0.8f);
         bad.samples[100] = std::nanf("");

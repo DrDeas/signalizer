@@ -79,6 +79,8 @@ namespace fotosynth
         int holdRemaining = 0, holdLength = 0;
         float holdPeak = 0;
         int samplesSinceKick = 0, minimumGap = 0, restGap = 0;
-        float averagePeak = 0;
+        float recentPeaks[8] = {};
+        int recentIndex = 0;
+        int samplesSinceAccent = 0, accentGap = 0;
     };
 }

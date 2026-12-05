@@ -63,9 +63,20 @@ namespace fotosynth
         // triggers resized(), which must not overwrite it with a default.
         const int savedWidth = fotosynth.editorWidth.load();
         const int savedHeight = fotosynth.editorHeight.load();
+
+        // Never larger than the screen, less some room for the host's own
+        // window header: a window whose corner is off screen cannot be resized.
+        const int minWidth = 480, minHeight = 270 + statusHeight + analysisHeight;
+        int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight;
+        if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        {
+            maxWidth = juce::jmax(minWidth, display->userBounds.getWidth());
+            maxHeight = juce::jmax(minHeight, display->userBounds.getHeight() - 140);
+        }
+
         setResizable(true, true);
-        setResizeLimits(480, 270 + statusHeight + analysisHeight, 7680, 4320 + statusHeight + analysisHeight);
-        setSize(savedWidth, savedHeight);
+        setResizeLimits(minWidth, minHeight, maxWidth, maxHeight);
+        setSize(juce::jlimit(minWidth, maxWidth, savedWidth), juce::jlimit(minHeight, maxHeight, savedHeight));
         sizeIsLive = true;
         startTimerHz(timerHz);
     }

@@ -342,7 +342,10 @@ namespace fotosynth
             view.preferredFramesPerSecond = 60;
             view.enableSetNeedsDisplay = NO;
             view.paused = NO;
-            view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+            // JUCE sets this view's frame itself. With an autoresizing mask
+            // AppKit resizes it as well, and in Logic the two fight: the
+            // window flickers larger and can run away.
+            view.autoresizingMask = NSViewNotSizable;
             view.autoResizeDrawable = YES;
             view.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
             view.delegate = renderer;
