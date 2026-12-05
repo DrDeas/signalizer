@@ -65,8 +65,16 @@ cmake --build "$BUILD_DIR" --config Release --parallel
 # The shaders are compiled when the window opens, so check them now instead.
 echo "==> Checking the shaders on this Mac's GPU"
 cmake --build "$BUILD_DIR" --config Release --target FotosynthShaderCheck > /dev/null
-SHADER_CHECK="$(find "$BUILD_DIR" -name FotosynthShaderCheck -type f -perm +111 | head -1)"
-if ! "$SHADER_CHECK" | sed 's/^/    /'; then
+SHADER_CHECK="$BUILD_DIR/FotosynthShaderCheck"
+if [ ! -x "$SHADER_CHECK" ]; then
+    SHADER_CHECK="$BUILD_DIR/Release/FotosynthShaderCheck"
+fi
+set +e
+"$SHADER_CHECK" | sed 's/^/    /'
+SHADER_STATUS=${PIPESTATUS[0]}
+set -e
+# 77 means this machine has no Metal device, so there was nothing to check on.
+if [ "$SHADER_STATUS" != "0" ] && [ "$SHADER_STATUS" != "77" ]; then
     echo "The shaders did not compile; not installing."; exit 1
 fi
 
