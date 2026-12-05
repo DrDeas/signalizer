@@ -73,7 +73,7 @@ int main(int argc, const char* argv[])
             }
 
             // Synthetic music: a kick every half second and an accent every four.
-            __block int frame = 0;
+            int frame = 0;
             const int palette = scene % fotosynth::numPalettes;
             [renderer setSource:[&frame, scene, palette]
             {
