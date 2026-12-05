@@ -26,6 +26,21 @@ namespace fotosynth
         void mouseUp(const juce::MouseEvent&) override;
 
     private:
+        /// The corner grip that resizes the window.
+        class ResizeGrip final : public juce::Component
+        {
+        public:
+            explicit ResizeGrip(FotosynthEditor&);
+            void paint(juce::Graphics&) override;
+            void mouseDown(const juce::MouseEvent&) override;
+            void mouseDrag(const juce::MouseEvent&) override;
+
+        private:
+            FotosynthEditor& editor;
+            juce::Point<int> startMouse;
+            int startWidth = 0, startHeight = 0;
+        };
+
         void timerCallback() override;
         void layoutPicture();
         void paintAnalysis(juce::Graphics&, juce::Rectangle<int>);
@@ -46,6 +61,8 @@ namespace fotosynth
         std::unique_ptr<MetalView> metalView;
         juce::NSViewComponent metalHost;
        #endif
+
+        ResizeGrip resizeGrip { *this };
 
         juce::String rendererNote;
         juce::String statusText;

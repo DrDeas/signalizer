@@ -54,6 +54,8 @@ namespace fotosynth
             snapshot.mid.store(reading.mid, relaxed);
             snapshot.high.store(reading.high, relaxed);
             snapshot.kickStrength.store(reading.kickStrength, relaxed);
+            snapshot.lastGapSeconds.store(reading.lastGapSeconds, relaxed);
+            snapshot.lastAccentReason.store(reading.lastAccentReason, relaxed);
             snapshot.kicks.store(reading.kicks, relaxed);
             snapshot.accents.store(reading.accents, relaxed);
         }

@@ -20,6 +20,8 @@ namespace fotosynth
         std::atomic<std::uint32_t> kicks { 0 };   ///< counts low-band hits
         std::atomic<std::uint32_t> accents { 0 }; ///< counts strong hits and hits after a rest
         std::atomic<float> kickStrength { 0.0f };
+        std::atomic<float> lastGapSeconds { 0.0f };
+        std::atomic<int> lastAccentReason { 0 };
 
         std::atomic<float> bpm { 0.0f };         ///< host tempo, 0 when unknown
         std::atomic<bool> playing { false };     ///< host transport state

@@ -75,7 +75,9 @@ namespace fotosynth
             maxHeight = juce::jmax(minHeight, screen.getHeight() - 140);
         }
 
-        setResizable(true, true);
+        // Resizable, but with our own corner grip in place of JUCE's (see ResizeGrip).
+        setResizable(true, false);
+        addAndMakeVisible(resizeGrip);
         setResizeLimits(minWidth, minHeight, maxWidth, maxHeight);
         setSize(juce::jlimit(minWidth, maxWidth, savedWidth), juce::jlimit(minHeight, maxHeight, savedHeight));
         sizeIsLive = true;
@@ -92,6 +94,43 @@ namespace fotosynth
         metalHost.setView(nullptr);
         metalView.reset();
        #endif
+    }
+
+    FotosynthEditor::ResizeGrip::ResizeGrip(FotosynthEditor& e) : editor(e)
+    {
+        setMouseCursor(juce::MouseCursor::BottomRightCornerResizeCursor);
+    }
+
+    void FotosynthEditor::ResizeGrip::paint(juce::Graphics& g)
+    {
+        g.setColour(textColour.withAlpha(0.5f));
+        const float w = (float) getWidth(), h = (float) getHeight();
+        for (float inset : { 5.0f, 9.0f, 13.0f })
+            g.drawLine(w - inset, h - 3.0f, w - 3.0f, h - inset, 1.0f);
+    }
+
+    void FotosynthEditor::ResizeGrip::mouseDown(const juce::MouseEvent&)
+    {
+        // Positions come straight from the system's global mouse location,
+        // never from this window's own coordinates: a host such as Logic moves
+        // and resizes the window a moment after we ask, and positions measured
+        // inside a window that is still catching up make the size jump.
+        startMouse = juce::Desktop::getMousePosition();
+        startWidth = editor.getWidth();
+        startHeight = editor.getHeight();
+    }
+
+    void FotosynthEditor::ResizeGrip::mouseDrag(const juce::MouseEvent&)
+    {
+        const auto delta = juce::Desktop::getMousePosition() - startMouse;
+        int width = startWidth + delta.x, height = startHeight + delta.y;
+        if (auto* limits = editor.getConstrainer())
+        {
+            width = juce::jlimit(limits->getMinimumWidth(), limits->getMaximumWidth(), width);
+            height = juce::jlimit(limits->getMinimumHeight(), limits->getMaximumHeight(), height);
+        }
+        if (width != editor.getWidth() || height != editor.getHeight())
+            editor.setSize(width, height);
     }
 
     juce::Rectangle<int> FotosynthEditor::statusArea() const
@@ -121,6 +160,7 @@ namespace fotosynth
     void FotosynthEditor::resized()
     {
         layoutPicture();
+        resizeGrip.setBounds(getLocalBounds().removeFromBottom(statusHeight).removeFromRight(statusHeight));
         if (! sizeIsLive)
             return;
         fotosynth.editorWidth.store(getWidth());
@@ -212,6 +252,13 @@ namespace fotosynth
         };
         lamp("kick " + juce::String(snapshot.kicks.load(relaxed)), kickLamp, juce::Colour(0xffe8703a));
         lamp("accent " + juce::String(snapshot.accents.load(relaxed)), accentLamp, juce::Colour(0xfff2d15c));
+
+        // Why the latest hit was or was not an accent, for tuning the detector.
+        static const char* const reasons[] = { "no accent", "accent: after a rest", "accent: loudest recent hit" };
+        const int reason = juce::jlimit(0, 2, snapshot.lastAccentReason.load(relaxed));
+        g.setColour(textColour.withAlpha(0.6f));
+        g.drawText("last hit: " + juce::String(snapshot.lastGapSeconds.load(relaxed), 2) + " s after the one before, " + reasons[reason],
+                   lamps, juce::Justification::centredLeft, true);
 
         const bool timeline = snapshot.hasTimeline.load(relaxed);
         const auto phase = [&g, &content, rowHeight, timeline](const juce::String& label, float value, int divisions)

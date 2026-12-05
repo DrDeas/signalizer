@@ -87,7 +87,8 @@ namespace fotosynth
         kickSlowCoefficient = coefficient(0.400, rate);
         holdLength = (int) (0.012 * rate);
         minimumGap = (int) (0.090 * rate);
-        restGap = (int) (1.2 * rate);
+        restGap = (int) (2.5 * rate);
+        usualGap = 0.0f;
 
         bassBand = midBand = highBand = Band {};
         levelEnvelope = 0;
@@ -95,7 +96,7 @@ namespace fotosynth
         armed = true;
         holdRemaining = 0;
         holdPeak = 0;
-        samplesSinceKick = restGap;
+        samplesSinceKick = restGap * 8;
         std::fill(std::begin(recentPeaks), std::end(recentPeaks), 0.0f);
         recentIndex = 0;
         accentGap = (int) (1.0 * rate);
@@ -116,7 +117,7 @@ namespace fotosynth
         kickFast = lowRectified + (kickFast - lowRectified) * c;
         kickSlow = kickFast + (kickSlow - kickFast) * kickSlowCoefficient;
 
-        if (samplesSinceKick < restGap * 4)
+        if (samplesSinceKick < restGap * 8)
             ++samplesSinceKick;
         if (samplesSinceAccent < accentGap)
             ++samplesSinceAccent;
@@ -134,7 +135,17 @@ namespace fotosynth
                 // every one of the last few. Measuring against the loudest
                 // recent hit keeps accents rare whatever the pattern, and they
                 // are never closer together than a second.
-                const bool afterRest = samplesSinceKick >= restGap;
+                //
+                // A rest is a gap of at least 2.5 seconds that is also three
+                // times the usual spacing of this track's hits, so a sparse
+                // pattern's ordinary gaps do not count as rests.
+                const float gap = (float) samplesSinceKick;
+                const bool afterRest = gap >= std::max((float) restGap, 3.0f * usualGap);
+                usualGap = usualGap <= 0.0f ? std::min(gap, (float) restGap)
+                                            : usualGap + (std::min(gap, 2.0f * (float) restGap) - usualGap) * 0.2f;
+
+                current.lastGapSeconds = (float) (gap / rate);
+                current.lastAccentReason = 0;
                 if (afterRest)
                     std::fill(std::begin(recentPeaks), std::end(recentPeaks), 0.0f);
 
@@ -145,6 +156,7 @@ namespace fotosynth
                 ++current.kicks;
                 if (afterRest || strong)
                 {
+                    current.lastAccentReason = afterRest ? 1 : 2;
                     ++current.accents;
                     samplesSinceAccent = 0;
                 }

@@ -218,6 +218,31 @@ int main()
     }
 
     {
+        // A sparse pattern: two close hits, then nearly two seconds of nothing, repeated.
+        Signal signal(48000.0, 32.0);
+        for (int bar = 0; bar < 16; ++bar)
+        {
+            signal.addKick(bar * 2.0, 0.8f);
+            signal.addKick(bar * 2.0 + 0.25, 0.8f);
+        }
+        const auto r = run(signal);
+        check(r.kicks == 32 && r.accents <= 3,
+              "a sparse pattern's own gaps are not rests: got " + to_string(r.accents) + " accents of " + to_string(r.kicks));
+    }
+
+    {
+        // Kicks, a six-second breakdown, kicks again: the return is an accent.
+        Signal signal(48000.0, 16.0);
+        for (int i = 0; i < 8; ++i)
+            signal.addKick(i * 0.5, 0.8f);
+        for (int i = 0; i < 8; ++i)
+            signal.addKick(10.0 + i * 0.5, 0.8f);
+        const auto r = run(signal);
+        check(r.kicks == 16 && r.accents == 2,
+              "the first kick after a breakdown is an accent: got " + to_string(r.accents) + " accents");
+    }
+
+    {
         // However the hits fall, accents are at least a second apart.
         Signal signal(48000.0, 10.0);
         for (int i = 0; i < 80; ++i)

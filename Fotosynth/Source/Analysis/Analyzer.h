@@ -27,6 +27,8 @@ namespace fotosynth
             std::uint32_t kicks = 0;    ///< counts low-band hits
             std::uint32_t accents = 0;  ///< counts strong hits and hits after a rest
             float kickStrength = 0.0f;  ///< strength of the latest hit, 0..1
+            float lastGapSeconds = 0.0f; ///< time between the latest hit and the one before
+            int lastAccentReason = 0;    ///< for the latest hit: 0 not an accent, 1 after a rest, 2 louder than recent hits
         };
 
         void prepare(double sampleRate);
@@ -82,5 +84,6 @@ namespace fotosynth
         float recentPeaks[8] = {};
         int recentIndex = 0;
         int samplesSinceAccent = 0, accentGap = 0;
+        float usualGap = 0.0f; ///< running average spacing of hits, in samples
     };
 }
