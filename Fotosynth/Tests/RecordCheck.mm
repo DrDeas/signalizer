@@ -95,7 +95,7 @@ int main(int argc, const char* argv[])
         {
             for (auto& s : tone)
                 s = 0.25f * (float) std::sin(2.0 * M_PI * 440.0 * (double) sample++ / sampleRate);
-            tap.push(tone.data(), tone.data(), (int) tone.size());
+            tap.push(tone.data(), tone.data(), (int) tone.size(), (double) frame / framesPerSecond);
 
             [renderer renderFrameWithDelta:1.0f / 60.0f displayWidth:width displayHeight:height];
             [recorder captureFromRenderer:renderer hostTime:(double) frame / framesPerSecond];

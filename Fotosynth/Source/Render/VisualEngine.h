@@ -58,7 +58,9 @@ namespace fotosynth
         /// Recording: an MP4 of the picture and the audio from `tap`, in
         /// ~/Movies/Fotosynth. A take keeps running with every window closed.
         void setAudioTap(AudioTap* tap);
-        bool startRecording(std::string& error);
+        /// `longEdge` is the size of the file's longer side in pixels: 1920
+        /// for 1080p, 2560 for 1440p, 3840 for 4K.
+        bool startRecording(int longEdge, std::string& error);
         void stopRecording();
         RecordingStatus recordingStatus() const;
         void revealLastRecording();

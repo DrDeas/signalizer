@@ -77,12 +77,15 @@ namespace fotosynth
 
         /// Editor size, kept here so it survives closing the window and is
         /// saved with the session.
-        std::atomic<int> editorWidth { 1040 }, editorHeight { 656 };
+        std::atomic<int> editorWidth { 1120 }, editorHeight { 656 };
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 
         /// The Custom frame's width over height. Saved with the session.
         std::atomic<float> customAspect { 1.5f };
+
+        /// Recording size: 0 is 1080p, 1 is 1440p, 2 is 4K. Saved with the session.
+        std::atomic<int> recordSize { 1 };
 
         /// Everything the picture needs for one frame. Message thread.
         FrameInputs currentFrameInputs() const;

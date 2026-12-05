@@ -30,16 +30,16 @@ int main()
     {
         AudioTap tap;
         std::vector<float> left(512, 0.25f), right(512, -0.5f), out(1024);
-        tap.push(left.data(), right.data(), 512);
+        tap.push(left.data(), right.data(), 512, 0.0);
         check(tap.read(out.data(), 512) == 0, "nothing is collected before the tap is armed");
 
         tap.arm();
-        tap.push(left.data(), right.data(), 512);
+        tap.push(left.data(), right.data(), 512, 0.0);
         const int got = tap.read(out.data(), 512);
         check(got == 512 && out[0] == 0.25f && out[1] == -0.5f && out[1022] == 0.25f && out[1023] == -0.5f,
               "stereo comes out interleaved, left then right");
 
-        tap.push(left.data(), nullptr, 100);
+        tap.push(left.data(), nullptr, 100, 0.0);
         tap.read(out.data(), 100);
         check(out[0] == 0.25f && out[1] == 0.25f, "mono is copied to both channels");
     }
@@ -49,10 +49,10 @@ int main()
         AudioTap tap;
         std::vector<float> a(256, 1.0f), b(256, 2.0f), out(1024);
         tap.arm();
-        tap.push(a.data(), a.data(), 256);
+        tap.push(a.data(), a.data(), 256, 0.0);
         tap.disarm();
         tap.arm();
-        tap.push(b.data(), b.data(), 256);
+        tap.push(b.data(), b.data(), 256, 0.0);
         const int got = tap.read(out.data(), 512);
         check(got == 256 && out[0] == 2.0f, "arming discards audio left from the take before");
     }
@@ -66,7 +66,7 @@ int main()
         {
             for (auto& s : block)
                 s = (float) i;
-            tap.push(block.data(), block.data(), 1024);
+            tap.push(block.data(), block.data(), 1024, 0.0);
         }
         std::vector<float> out((size_t) AudioTap::capacityFrames * 2);
         const int got = tap.read(out.data(), (int) AudioTap::capacityFrames);
@@ -93,7 +93,7 @@ int main()
                 for (int i = 0; i < n; ++i)
                     block[(size_t) i] = (float) ((next + i) % 4096);
                 const auto before = tap.droppedFrames();
-                tap.push(block.data(), block.data(), n);
+                tap.push(block.data(), block.data(), n, 0.0);
                 if (tap.droppedFrames() == before)
                     next += n;          // accepted
                 else
@@ -115,6 +115,17 @@ int main()
         }
         writer.join();
         check(ordered && received == total, "two threads: " + std::to_string(received) + " frames arrived once each, in order");
+    }
+
+    {
+        AudioTap tap;
+        tap.arm();
+        std::vector<float> block(256, 0.5f);
+        tap.push(block.data(), block.data(), 256, 10.0);
+        tap.push(block.data(), block.data(), 128, 10.5);
+        const auto stamp = tap.stamp();
+        check(stamp.totalFrames == 384 && stamp.lastPushTime == 10.5 && stamp.lastBlockFrames == 128,
+              "the stamp reports the total taken in and when the newest block arrived");
     }
 
     std::printf("\n%s\n", failures == 0 ? "All audio tap tests passed." : "Audio tap tests FAILED.");

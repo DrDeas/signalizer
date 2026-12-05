@@ -46,7 +46,6 @@ jobs:
 
       - name: Measure how far the picture is from the sound in a recording
         run: Fotosynth/build/FotosynthSyncCheck || [ $? -eq 77 ]
-        continue-on-error: true
 
       - name: Check the bundles
         run: |

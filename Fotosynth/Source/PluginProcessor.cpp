@@ -101,7 +101,7 @@ namespace fotosynth
             // Does nothing unless a recording is in progress.
             audioTap.push(buffer.getReadPointer(0),
                           numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
-                          numSamples);
+                          numSamples, AudioTap::now());
 
             const auto& reading = analyzer.reading();
             const auto relaxed = std::memory_order_relaxed;
@@ -180,6 +180,7 @@ namespace fotosynth
         state.setProperty("showControls", showControls.load(), nullptr);
         state.setProperty("preset", presets.currentName(), nullptr);
         state.setProperty("customAspect", customAspect.load(), nullptr);
+        state.setProperty("recordSize", recordSize.load(), nullptr);
         if (auto xml = state.createXml())
             copyXmlToBinary(*xml, destData);
     }
@@ -191,12 +192,13 @@ namespace fotosynth
             auto state = juce::ValueTree::fromXml(*xml);
             if (state.isValid() && state.hasType(parameters.state.getType()))
             {
-                editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1040)));
+                editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1120)));
                 editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 656)));
                 showAnalysis.store((bool) state.getProperty("showAnalysis", false));
                 showControls.store((bool) state.getProperty("showControls", true));
                 parameters.replaceState(state);
                 presets.setCurrentName(state.getProperty("preset", "").toString());
+                recordSize.store(juce::jlimit(0, 2, (int) state.getProperty("recordSize", 1)));
                 customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, (float) state.getProperty("customAspect", 1.5)));
             }
         }

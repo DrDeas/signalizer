@@ -18,7 +18,7 @@ namespace fotosynth
     }
 
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
-        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets, p.customAspect)
+        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets, p.customAspect, p.recordSize)
     {
 
         setOpaque(true);
@@ -48,8 +48,10 @@ namespace fotosynth
                 }
                 else
                 {
+                    static const int longEdges[] = { 1920, 2560, 3840 };
                     std::string error;
-                    e.startRecording(error); // a failure shows through recordingStatus().message
+                    // A failure shows through recordingStatus().message.
+                    e.startRecording(longEdges[juce::jlimit(0, 2, fotosynth.recordSize.load())], error);
                 }
             };
             controls.onShowRecording = [this] { fotosynth.visualEngine().revealLastRecording(); };
@@ -79,7 +81,7 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 1000, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
+        const int minWidth = 1090, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
         int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
@@ -112,8 +114,9 @@ namespace fotosynth
 
     FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters,
                                                   PresetManager& presetManager,
-                                                  std::atomic<float>& customAspectValue)
-        : presets(presetManager), customAspect(customAspectValue)
+                                                  std::atomic<float>& customAspectValue,
+                                                  std::atomic<int>& recordSizeValue)
+        : presets(presetManager), customAspect(customAspectValue), recordSize(recordSizeValue)
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
@@ -185,6 +188,12 @@ namespace fotosynth
         addChildComponent(outputButton);
         addChildComponent(recordButton);
         addChildComponent(showButton);
+
+        recordSizeBox.addItemList({ "1080p", "1440p", "4K" }, 1);
+        recordSizeBox.setSelectedId(juce::jlimit(0, 2, recordSize.load()) + 1, juce::dontSendNotification);
+        recordSizeBox.setTooltip("The recording's size: the length of its longer side is 1920, 2560 or 3840 pixels.");
+        recordSizeBox.onChange = [this] { recordSize.store(recordSizeBox.getSelectedId() - 1); };
+        addChildComponent(recordSizeBox);
 
         saveButton.onClick = [this] { nameEditor.isVisible() ? endNaming(true) : beginNaming(); };
         deleteButton.onClick = [this] { deleteClicked(); };
@@ -368,9 +377,11 @@ namespace fotosynth
         outputButton.setToggleState(isOutputShowing != nullptr && isOutputShowing(), juce::dontSendNotification);
 
         recordButton.setVisible(onRecordClicked != nullptr);
+        recordSizeBox.setVisible(onRecordClicked != nullptr);
         if (recordingState)
         {
             const auto recording = recordingState();
+            recordSizeBox.setEnabled(! recording.active);
             if (recording.active)
             {
                 const int total = (int) recording.seconds;
@@ -437,6 +448,8 @@ namespace fotosynth
         }
         frameMenu.box.setBounds(presetRow.removeFromRight(92));
         frameMenu.label.setBounds(presetRow.removeFromRight(40));
+        presetRow.removeFromRight(4);
+        recordSizeBox.setBounds(presetRow.removeFromRight(78));
         presetRow.removeFromRight(4);
         recordButton.setBounds(presetRow.removeFromRight(84));
         if (showButton.isVisible())

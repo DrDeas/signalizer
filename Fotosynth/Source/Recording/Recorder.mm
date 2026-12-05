@@ -35,6 +35,14 @@
     long long _lastFrameIndex;
     long long _audioFramesWritten;
     long long _delayFrames;
+
+    // The take's clock; see advanceClockTo.
+    std::uint64_t _baseTotal;   // the tap's running total when the take began
+    long long _framesRead;      // audio frames taken from the tap this take
+    long long _silenceFrames;   // silence written in place of missing audio
+    double _clockTime;          // the file time...
+    CFTimeInterval _clockHost;  // ...at this host time
+    std::vector<float> _incoming;
     std::vector<float> _pending; // interleaved stereo waiting for the writer
     std::vector<float> _scratch;
 }
@@ -54,7 +62,9 @@
 
 + (double)defaultAudioDelaySeconds
 {
-    return 0.0;
+    // Measured by Tests/SyncCheck.mm: without a correction the picture is
+    // about 15 ms behind the sound, at host buffers of 128 and 512 samples.
+    return 0.015;
 }
 
 - (void)dealloc
@@ -192,8 +202,16 @@
     _failure = nil;
     _recording = YES;
 
+    _framesRead = 0;
+    _silenceFrames = 0;
+    _clockTime = 0.0;
+    _clockHost = hostTime;
+    _baseTotal = 0;
     if (_tap != nullptr)
+    {
         _tap->arm();
+        _baseTotal = _tap->stamp().totalFrames;
+    }
     return YES;
 }
 
@@ -228,32 +246,91 @@
     return ok;
 }
 
-/// Moves audio from the tap to the file, and keeps the audio as long as the
-/// picture: where the host sent none, silence takes its place.
-- (void)pumpAudioToHostTime:(CFTimeInterval)hostTime
+/// Moves the take's clock on to `hostTime`, takes new audio from the tap,
+/// and returns the time in the file that a picture drawn now belongs at.
+///
+/// The audio is the master clock. A block's first sample belongs at the
+/// moment the block arrived, so while audio flows the picture's time is
+/// read off the audio: no drift, however long the take. When the host
+/// sends no audio (transport stopped, or a track put to rest), the clock
+/// runs on by the wall clock; when audio returns, exactly the missing
+/// stretch is written as silence in front of it, so everything afterwards
+/// is still in step.
+- (double)advanceClockTo:(CFTimeInterval)hostTime
 {
+    // New audio, and when its newest block arrived.
+    fotosynth::AudioTap::Stamp stamp;
+    long long total = 0;
     if (_tap != nullptr)
     {
-        _scratch.resize(4096 * 2);
-        for (;;)
-        {
-            const int got = _tap->read(_scratch.data(), 4096);
-            if (got <= 0)
-                break;
-            _pending.insert(_pending.end(), _scratch.begin(), _scratch.begin() + got * 2);
-        }
+        stamp = _tap->stamp();
+        total = (long long) (stamp.totalFrames - _baseTotal);
     }
 
-    const long long expected = (long long) std::floor((hostTime - _startTime) * _sampleRate) + _delayFrames;
-    const long long have = _audioFramesWritten + (long long) (_pending.size() / 2);
-    const long long allowedLag = (long long) (0.25 * _sampleRate);
-    if (expected - have > allowedLag)
+    _incoming.clear();
+    long long want = total - _framesRead;
+    while (want > 0 && _tap != nullptr)
     {
-        // Catch up to a twentieth of a second behind now.
-        const long long silence = expected - have - (long long) (0.05 * _sampleRate);
-        _pending.insert(_pending.end(), (size_t) silence * 2, 0.0f);
+        _scratch.resize(4096 * 2);
+        const int got = _tap->read(_scratch.data(), (int) std::min<long long>(4096, want));
+        if (got <= 0)
+            break;
+        _incoming.insert(_incoming.end(), _scratch.begin(), _scratch.begin() + got * 2);
+        want -= got;
+    }
+    const long long arrived = (long long) (_incoming.size() / 2);
+    _framesRead += arrived;
+
+    // Where the wall clock alone would put this moment.
+    const double predicted = _clockTime + std::max(0.0, hostTime - _clockHost);
+    double time = predicted;
+
+    if (arrived > 0)
+    {
+        // Where the audio puts it: the newest block's first sample sits at
+        // the moment that block arrived.
+        const long long blockStart = _framesRead - std::min<long long>(stamp.lastBlockFrames, _framesRead);
+        const double fromAudio = (double) (_silenceFrames + blockStart) / _sampleRate + (hostTime - stamp.lastPushTime);
+
+        if (predicted - fromAudio > 0.015)
+        {
+            // Audio stopped for a while and is back. Write the gap as silence in front of it.
+            const long long gap = (long long) std::llround((predicted - fromAudio) * _sampleRate);
+            _pending.insert(_pending.end(), (size_t) gap * 2, 0.0f);
+            _silenceFrames += gap;
+        }
+        else if (fromAudio - predicted > 0.015)
+        {
+            // More audio arrived than the wall clock expected: follow it.
+            time = fromAudio;
+        }
+        else
+        {
+            // In step. Lean gently toward the audio so the two clocks cannot drift apart.
+            time = predicted + 0.1 * (fromAudio - predicted);
+        }
+        _pending.insert(_pending.end(), _incoming.begin(), _incoming.end());
     }
 
+    _clockTime = time;
+    _clockHost = hostTime;
+
+    // With no audio arriving, keep a silent track going a little behind
+    // the picture. The exact remainder is added when audio returns.
+    const double audioEnd = (double) (_silenceFrames + _framesRead) / _sampleRate;
+    if (time - audioEnd > 0.30)
+    {
+        const long long filler = (long long) std::llround((time - 0.15 - audioEnd) * _sampleRate);
+        _pending.insert(_pending.end(), (size_t) filler * 2, 0.0f);
+        _silenceFrames += filler;
+    }
+
+    [self writePendingAudio];
+    return time;
+}
+
+- (void)writePendingAudio
+{
     size_t offset = 0;
     while (offset < _pending.size())
     {
@@ -284,12 +361,12 @@
         return;
     }
 
-    [self pumpAudioToHostTime:hostTime];
+    const double time = [self advanceClockTo:hostTime];
 
     // Video lands on a fixed grid of frame times. Two draws inside one
     // slot write one frame; a late draw leaves the slots it missed empty,
     // and players hold the frame before.
-    const long long index = (long long) std::floor((hostTime - _startTime) * _framesPerSecond + 0.5);
+    const long long index = (long long) std::floor(time * _framesPerSecond + 0.5);
     if (index <= _lastFrameIndex)
         return;
 
@@ -357,7 +434,14 @@
     if (_tap != nullptr)
         _tap->disarm();
     if (wasRecording && _writer.status == AVAssetWriterStatusWriting)
-        [self pumpAudioToHostTime:hostTime];
+    {
+        // Bring the sound up to the end of the picture, with silence if need be.
+        const double time = [self advanceClockTo:hostTime];
+        const double audioEnd = (double) (_silenceFrames + _framesRead) / _sampleRate;
+        if (time > audioEnd)
+            _pending.insert(_pending.end(), (size_t) std::llround((time - audioEnd) * _sampleRate) * 2, 0.0f);
+        [self writePendingAudio];
+    }
 
     AVAssetWriter* writer = _writer;
     NSURL* url = _url;

@@ -29,7 +29,7 @@ before it. Output opens a separate window with the picture only, for a second
 screen, which keeps running when the plugin window is closed.
 
 Record writes the picture and the sound to an MP4 (H.264, AAC, 60 frames a
-second, 1920 pixels on the longer side) in `~/Movies/Fotosynth`. A take keeps
+second) in `~/Movies/Fotosynth`, at 1080p, 1440p or 4K on the longer side. A take keeps
 running with the plugin window closed.
 
 Frame sets the picture's shape whatever window it is shown in: Window (fills

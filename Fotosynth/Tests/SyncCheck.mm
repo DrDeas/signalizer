@@ -63,7 +63,10 @@ namespace
     };
 
     /// Records one take with the given audio delay and block size, and measures the file.
-    Measurement recordAndMeasure(id<MTLDevice> device, double audioDelay, int blockSize, NSURL* url)
+    /// From `silentFrom` for `silentFor` seconds the host sends no audio at all,
+    /// as when a transport is stopped, and then carries on where it left off.
+    Measurement recordAndMeasure(id<MTLDevice> device, double audioDelay, int blockSize, NSURL* url,
+                                 double silentFrom = -1.0, double silentFor = 0.0)
     {
         Measurement result;
 
@@ -110,10 +113,14 @@ namespace
         {
             if (nextBlockTime <= nextFrameTime && nextSample + (size_t) blockSize <= audio.size())
             {
-                analyzer.process(audio.data() + nextSample, nullptr, blockSize);
-                tap.push(audio.data() + nextSample, nullptr, blockSize);
-                reading = analyzer.reading();
-                nextSample += (size_t) blockSize;
+                const bool hostSilent = nextBlockTime >= silentFrom && nextBlockTime < silentFrom + silentFor;
+                if (! hostSilent)
+                {
+                    analyzer.process(audio.data() + nextSample, nullptr, blockSize);
+                    tap.push(audio.data() + nextSample, nullptr, blockSize, nextBlockTime);
+                    reading = analyzer.reading();
+                    nextSample += (size_t) blockSize;
+                }
                 nextBlockTime += blockSeconds;
             }
             else
@@ -313,18 +320,31 @@ int main(int argc, const char* argv[])
                    blockSize, raw.meanOffset * 1000.0, raw.smallest * 1000.0, raw.largest * 1000.0, raw.kicks);
         }
 
-        // With the recorder's own correction, the two should be within a frame or so.
+        // With the recorder's own correction, the two should be within a frame or so:
+        // in a plain take, in a take where the host sends nothing for a while in the
+        // middle, and in a take that starts before the host sends any audio.
         const int blockSize = argc > 1 ? std::max(32, std::atoi(argv[1])) : 512;
         const double delay = [FSRecorder defaultAudioDelaySeconds];
-        const Measurement corrected = recordAndMeasure(device, delay, blockSize, url);
-        if (! corrected.ok)
-            return 1;
-        const bool ok = std::fabs(corrected.meanOffset) < 0.020;
-        printf("%s  with the %.0f ms correction, %d-sample blocks: picture is %+.1f ms from the sound (%+.1f to %+.1f over %d kicks)\n",
-               ok ? "ok  " : "FAIL", delay * 1000.0, blockSize, corrected.meanOffset * 1000.0,
-               corrected.smallest * 1000.0, corrected.largest * 1000.0, corrected.kicks);
-        if (! ok)
-            ++failures;
+        struct Case { const char* name; double silentFrom, silentFor; };
+        const Case cases[] = {
+            { "a plain take", -1.0, 0.0 },
+            { "the host silent for 1.3 s mid-take", 2.9, 1.3 },
+            { "the host silent for the first 0.7 s", 0.0, 0.7 },
+        };
+        for (const auto& c : cases)
+        {
+            const Measurement m = recordAndMeasure(device, delay, blockSize, url, c.silentFrom, c.silentFor);
+            if (! m.ok)
+            {
+                ++failures;
+                continue;
+            }
+            const bool ok = std::fabs(m.meanOffset) < 0.020 && m.smallest > -0.035 && m.largest < 0.035;
+            printf("%s  %s: picture is %+.1f ms from the sound (%+.1f to %+.1f over %d kicks)\n",
+                   ok ? "ok  " : "FAIL", c.name, m.meanOffset * 1000.0, m.smallest * 1000.0, m.largest * 1000.0, m.kicks);
+            if (! ok)
+                ++failures;
+        }
         return failures == 0 ? 0 : 1;
     }
 }
