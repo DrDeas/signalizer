@@ -18,6 +18,7 @@
 
 #import "../Source/Recording/Recorder.h"
 #import "../Source/Render/Renderer.h"
+#include "../Source/Recording/RecordingSettings.h"
 
 #include <cmath>
 #include <cstdio>
@@ -82,7 +83,7 @@ int main(int argc, const char* argv[])
 
         NSURL* url = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"fotosynth-record-check.mp4"]];
         FSRecorder* recorder = [[FSRecorder alloc] initWithDevice:device tap:&tap];
-        if (! [recorder startWithURL:url width:width height:height framesPerSecond:framesPerSecond hostTime:0.0 error:&error])
+        if (! [recorder startWithURL:url width:width height:height framesPerSecond:framesPerSecond quality:fotosynth::defaultRecordQuality hostTime:0.0 error:&error])
         {
             printf("FAIL  could not start recording: %s\n", error.UTF8String);
             return 1;

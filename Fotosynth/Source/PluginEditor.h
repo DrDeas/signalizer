@@ -42,8 +42,7 @@ namespace fotosynth
         class ControlsStrip final : public juce::Component
         {
         public:
-            ControlsStrip(juce::AudioProcessorValueTreeState&, PresetManager&,
-                          std::atomic<float>& customAspect, std::atomic<int>& recordSize);
+            ControlsStrip(juce::AudioProcessorValueTreeState&, PresetManager&);
             void paint(juce::Graphics&) override;
             void resized() override;
 
@@ -87,13 +86,8 @@ namespace fotosynth
             void endNaming(bool save);
             void deleteClicked();
 
-            void showCustomAspect();
-            void commitCustomAspect();
 
             PresetManager& presets;
-            std::atomic<float>& customAspect;
-            std::atomic<int>& recordSize;
-            juce::ComboBox recordSizeBox;
 
             juce::Label presetLabel, messageLabel;
             juce::ComboBox presetBox;
@@ -102,15 +96,41 @@ namespace fotosynth
             juce::TextButton randomizeButton { "Randomize" }, backButton { "Back" }, outputButton { "Output" };
             juce::TextButton recordButton { "Record" }, showButton { "Show" };
             juce::String lastRecordingMessage;
-            juce::ToggleButton flashGuardButton { "Flash guard" };
-            std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
             juce::StringArray menuNames;
             juce::String shownText;
             int deleteArmedTicks = 0, messageTicks = 0;
 
             juce::OwnedArray<Knob> knobs;
-            Menu sceneMenu, paletteMenu, frameMenu;
+            Menu sceneMenu, paletteMenu;
+        };
+
+        /// Output settings, set once and left: the picture's frame, the
+        /// recording's size, frame rate and quality, and the flash guard.
+        class SettingsStrip final : public juce::Component
+        {
+        public:
+            SettingsStrip(juce::AudioProcessorValueTreeState&, FotosynthProcessor&);
+            void paint(juce::Graphics&) override;
+            void resized() override;
+
+            /// Called a few times a second; `recording` locks the recording choices.
+            void refresh(bool recording);
+
+        private:
+            void showCustomAspect();
+            void commitCustomAspect();
+            void showEstimate();
+
+            FotosynthProcessor& owner;
+
+            juce::Label frameLabel, sizeLabel, rateLabel, qualityLabel, estimateLabel;
+            juce::ComboBox frameBox, sizeBox, rateBox;
+            std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> frameAttachment;
             juce::TextEditor customAspectEditor;
+            juce::Slider qualitySlider;
+            juce::ToggleButton flashGuardButton { "Flash guard" };
+            std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
+            juce::String shownEstimate;
         };
 
         void timerCallback() override;
@@ -121,12 +141,14 @@ namespace fotosynth
         juce::Rectangle<int> statusArea() const;
         juce::Rectangle<int> analysisArea() const;
         juce::Rectangle<int> controlsArea() const;
+        juce::Rectangle<int> settingsArea() const;
         juce::Rectangle<int> toggleArea(int index) const;
         juce::Rectangle<int> pictureArea() const;
 
         static constexpr int statusHeight = 24;
         static constexpr int analysisHeight = 84;
         static constexpr int controlsHeight = 92;
+        static constexpr int settingsHeight = 58;
 
         FotosynthProcessor& fotosynth;
 
@@ -137,6 +159,7 @@ namespace fotosynth
 
         ResizeGrip resizeGrip { *this };
         ControlsStrip controls;
+        SettingsStrip settings;
 
         juce::String rendererNote;
         juce::String statusText;

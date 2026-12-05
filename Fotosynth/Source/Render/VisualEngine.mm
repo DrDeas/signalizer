@@ -10,6 +10,7 @@
 
 #import "Renderer.h"
 #import "../Recording/Recorder.h"
+#include "../Recording/RecordingSettings.h"
 #include "VisualEngine.h"
 
 #include <algorithm>
@@ -68,7 +69,7 @@
 - (BOOL)fillingScreen;
 - (void)toggleFillScreen;
 - (void)setAudioTap:(fotosynth::AudioTap*)tap;
-- (BOOL)startRecordingWithLongEdge:(int)longEdge error:(NSString**)error;
+- (BOOL)startRecordingWithLongEdge:(int)longEdge framesPerSecond:(int)framesPerSecond quality:(float)quality error:(NSString**)error;
 - (void)stopRecording;
 - (fotosynth::RecordingStatus)recordingStatus;
 - (void)revealLastRecording;
@@ -289,21 +290,18 @@
     return [NSURL fileURLWithPath:folder isDirectory:YES];
 }
 
-- (BOOL)startRecordingWithLongEdge:(int)longEdge error:(NSString**)error
+- (BOOL)startRecordingWithLongEdge:(int)longEdge framesPerSecond:(int)framesPerSecond quality:(float)quality error:(NSString**)error
 {
     if (_recorder != nil && _recorder.recording)
         return YES;
 
-    // The take keeps the picture's current shape, `longEdge` pixels on its
-    // longer side, with even dimensions as the encoder requires.
-    const double edge = (double) std::min(3840, std::max(640, longEdge));
+    // The take keeps the picture's current shape.
     const fotosynth::RenderStats stats = [_renderer stats];
-    double aspect = stats.pixelHeight > 0 ? (double) stats.pixelWidth / (double) stats.pixelHeight : 16.0 / 9.0;
-    aspect = std::min(5.0, std::max(0.2, aspect));
-    double width = aspect >= 1.0 ? edge : edge * aspect;
-    double height = aspect >= 1.0 ? edge / aspect : edge;
-    const NSUInteger evenWidth = (NSUInteger) (std::round(width / 2.0) * 2.0);
-    const NSUInteger evenHeight = (NSUInteger) (std::round(height / 2.0) * 2.0);
+    const double aspect = stats.pixelHeight > 0 ? (double) stats.pixelWidth / (double) stats.pixelHeight : 16.0 / 9.0;
+    int recordWidth = 0, recordHeight = 0;
+    fotosynth::recordDimensions(aspect, longEdge, recordWidth, recordHeight);
+    const NSUInteger evenWidth = (NSUInteger) recordWidth, evenHeight = (NSUInteger) recordHeight;
+    const int rate = framesPerSecond == 30 ? 30 : 60;
 
     NSDateFormatter* formatter = [NSDateFormatter new];
     formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -315,7 +313,7 @@
         _recorder = [[FSRecorder alloc] initWithDevice:_renderer.device tap:_tap];
 
     NSString* startError = nil;
-    if (! [_recorder startWithURL:url width:evenWidth height:evenHeight framesPerSecond:60
+    if (! [_recorder startWithURL:url width:evenWidth height:evenHeight framesPerSecond:rate quality:quality
                          hostTime:fotosynth::AudioTap::now() error:&startError])
     {
         _recordingMessage = [NSString stringWithFormat:@"Could not record: %@", startError];
@@ -548,7 +546,7 @@ namespace fotosynth
             [impl->displays setAudioTap:tap];
     }
 
-    bool VisualEngine::startRecording(int longEdge, std::string& error)
+    bool VisualEngine::startRecording(int longEdge, int framesPerSecond, float quality, std::string& error)
     {
         if (impl->displays == nil)
         {
@@ -556,7 +554,7 @@ namespace fotosynth
             return false;
         }
         NSString* message = nil;
-        if ([impl->displays startRecordingWithLongEdge:longEdge error:&message])
+        if ([impl->displays startRecordingWithLongEdge:longEdge framesPerSecond:framesPerSecond quality:quality error:&message])
             return true;
         error = message != nil ? message.UTF8String : "unknown error";
         return false;

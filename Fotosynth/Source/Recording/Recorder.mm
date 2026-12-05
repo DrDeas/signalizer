@@ -6,6 +6,7 @@
 */
 
 #import "Recorder.h"
+#include "RecordingSettings.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreMedia/CoreMedia.h>
@@ -84,6 +85,7 @@
                width:(NSUInteger)width
               height:(NSUInteger)height
      framesPerSecond:(int)framesPerSecond
+             quality:(float)quality
             hostTime:(CFTimeInterval)hostTime
                error:(NSString**)error
 {
@@ -106,11 +108,7 @@
     if (writer == nil)
         return fail([NSString stringWithFormat:@"could not create the file: %@", writerError.localizedDescription]);
 
-    // Smoke, grain and glow are hard to compress, so the bit rate is generous:
-    // 40 Mbit/s for 1080p at 60 frames a second, about 62 for 1440p and 113
-    // for 4K (it grows a little slower than the pixel count).
-    const double pixels = (double) width * (double) height;
-    const double bitRate = 40.0e6 * std::pow(pixels / (1920.0 * 1080.0), 0.75) * ((double) framesPerSecond / 60.0);
+    const double bitRate = fotosynth::videoBitRate((double) width, (double) height, framesPerSecond, quality);
     NSDictionary* videoSettings = @{
         AVVideoCodecKey: AVVideoCodecTypeH264,
         AVVideoWidthKey: @(width),
@@ -150,7 +148,7 @@
         AVFormatIDKey: @(kAudioFormatMPEG4AAC),
         AVSampleRateKey: @(encodedRate),
         AVNumberOfChannelsKey: @2,
-        AVEncoderBitRateKey: @256000,
+        AVEncoderBitRateKey: @(fotosynth::audioBitRate),
     };
     AVAssetWriterInput* audioInput = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeAudio outputSettings:audioSettings];
     audioInput.expectsMediaDataInRealTime = YES;

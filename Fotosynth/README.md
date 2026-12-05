@@ -28,8 +28,10 @@ Randomize picks a fresh scene, palette and settings; Back returns to the look
 before it. Output opens a separate window with the picture only, for a second
 screen, which keeps running when the plugin window is closed.
 
-Record writes the picture and the sound to an MP4 (H.264, AAC, 60 frames a
-second) in `~/Movies/Fotosynth`, at 1080p, 1440p or 4K on the longer side. A take keeps
+Record writes the picture and the sound to an MP4 (H.264, AAC) in
+`~/Movies/Fotosynth`. The settings strip sets its size (1080p, 1440p or 4K on
+the longer side), frame rate (60 or 30) and quality, and shows the resulting
+bit rate and size on disk. A take keeps
 running with the plugin window closed.
 
 Frame sets the picture's shape whatever window it is shown in: Window (fills
@@ -37,7 +39,7 @@ it), 16:9, 9:16, 4:3, 1:1, 4:5, 2.39:1, or Custom with any width:height.
 
 Host parameters: Frame, Scene, React, Chaos, Trails, Heat, Brightness, Symmetry,
 Vignette, Palette, Flash Guard. The words at the right of the status line show or hide the
-controls strip and the analysis strip.
+controls, settings and analysis strips.
 
 ## Build and install on a Mac
 
@@ -59,7 +61,8 @@ only targets this Mac's processor.
 - `Source/Analysis/Analyzer.*` - band envelopes and kick detection; plain C++, tested in `Tests/`
 - `Source/Presets/PresetManager.*` - built-in and user presets
 - `Source/Render/FlashGuard.h` - limits how often the picture can flash; tested in `Tests/`
-- `Source/Recording/Recorder.*` - writes the MP4; `AudioTap.h` carries audio to it without locks
+- `Source/Recording/Recorder.*` - writes the MP4; `AudioTap.h` carries audio to it without locks;
+  `RecordingSettings.h` holds the size, frame rate and bit-rate choices
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/Renderer.*` - the Metal renderer: owns the picture, tied to no window
 - `Source/Render/VisualEngine.*` - the renderer plus its views and the output window, behind a plain C++ interface

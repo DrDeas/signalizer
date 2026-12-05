@@ -22,6 +22,7 @@
 
 #import "../Source/Recording/Recorder.h"
 #import "../Source/Render/Renderer.h"
+#include "../Source/Recording/RecordingSettings.h"
 #include "../Source/Analysis/Analyzer.h"
 
 #include <cmath>
@@ -96,7 +97,7 @@ namespace
         tap.setSampleRate(sampleRate);
         FSRecorder* recorder = [[FSRecorder alloc] initWithDevice:device tap:&tap];
         recorder.audioDelaySeconds = audioDelay;
-        if (! [recorder startWithURL:url width:width height:height framesPerSecond:60 hostTime:0.0 error:&error])
+        if (! [recorder startWithURL:url width:width height:height framesPerSecond:60 quality:fotosynth::defaultRecordQuality hostTime:0.0 error:&error])
         {
             printf("FAIL  could not start recording: %s\n", error.UTF8String);
             return result;

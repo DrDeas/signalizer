@@ -181,6 +181,9 @@ namespace fotosynth
         state.setProperty("preset", presets.currentName(), nullptr);
         state.setProperty("customAspect", customAspect.load(), nullptr);
         state.setProperty("recordSize", recordSize.load(), nullptr);
+        state.setProperty("recordRate", recordRate.load(), nullptr);
+        state.setProperty("recordQuality", recordQuality.load(), nullptr);
+        state.setProperty("showSettings", showSettings.load(), nullptr);
         if (auto xml = state.createXml())
             copyXmlToBinary(*xml, destData);
     }
@@ -192,13 +195,16 @@ namespace fotosynth
             auto state = juce::ValueTree::fromXml(*xml);
             if (state.isValid() && state.hasType(parameters.state.getType()))
             {
-                editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1120)));
+                editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1040)));
                 editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 656)));
                 showAnalysis.store((bool) state.getProperty("showAnalysis", false));
                 showControls.store((bool) state.getProperty("showControls", true));
                 parameters.replaceState(state);
                 presets.setCurrentName(state.getProperty("preset", "").toString());
-                recordSize.store(juce::jlimit(0, 2, (int) state.getProperty("recordSize", 1)));
+                recordSize.store(juce::jlimit(0, numRecordSizes - 1, (int) state.getProperty("recordSize", 1)));
+                recordRate.store(juce::jlimit(0, numRecordFrameRates - 1, (int) state.getProperty("recordRate", 0)));
+                recordQuality.store(juce::jlimit(0.0f, 1.0f, (float) state.getProperty("recordQuality", defaultRecordQuality)));
+                showSettings.store((bool) state.getProperty("showSettings", false));
                 customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, (float) state.getProperty("customAspect", 1.5)));
             }
         }

@@ -24,11 +24,12 @@
 /// `tap` may be null, in which case the file has a silent audio track.
 - (instancetype)initWithDevice:(id<MTLDevice>)device tap:(fotosynth::AudioTap*)tap;
 
-/// Starts a take. Width and height must be even. `hostTime` is the time of the take's first moment.
+/// Starts a take. Width and height must be even. `quality` is 0 to 1; see RecordingSettings.h. `hostTime` is the time of the take's first moment.
 - (BOOL)startWithURL:(NSURL*)url
                width:(NSUInteger)width
               height:(NSUInteger)height
      framesPerSecond:(int)framesPerSecond
+             quality:(float)quality
             hostTime:(CFTimeInterval)hostTime
                error:(NSString**)error;
 

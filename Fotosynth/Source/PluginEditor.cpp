@@ -5,6 +5,7 @@
 
 #include "PluginEditor.h"
 #include "Parameters.h"
+#include "Recording/RecordingSettings.h"
 #include "Render/Frames.h"
 
 namespace fotosynth
@@ -18,7 +19,7 @@ namespace fotosynth
     }
 
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
-        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets, p.customAspect, p.recordSize)
+        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets), settings(p.parameters, p)
     {
 
         setOpaque(true);
@@ -48,10 +49,11 @@ namespace fotosynth
                 }
                 else
                 {
-                    static const int longEdges[] = { 1920, 2560, 3840 };
                     std::string error;
                     // A failure shows through recordingStatus().message.
-                    e.startRecording(longEdges[juce::jlimit(0, 2, fotosynth.recordSize.load())], error);
+                    e.startRecording(recordLongEdges[juce::jlimit(0, numRecordSizes - 1, fotosynth.recordSize.load())],
+                                     recordFrameRates[juce::jlimit(0, numRecordFrameRates - 1, fotosynth.recordRate.load())],
+                                     fotosynth.recordQuality.load(), error);
                 }
             };
             controls.onShowRecording = [this] { fotosynth.visualEngine().revealLastRecording(); };
@@ -81,8 +83,8 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 1090, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
-        int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
+        const int minWidth = 900, minHeight = 270 + statusHeight + analysisHeight + controlsHeight + settingsHeight;
+        int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight + settingsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
             const auto screen = display->userBounds.toNearestInt();
@@ -94,6 +96,7 @@ namespace fotosynth
         setResizable(true, false);
         addAndMakeVisible(resizeGrip);
         addChildComponent(controls);
+        addChildComponent(settings);
         setResizeLimits(minWidth, minHeight, maxWidth, maxHeight);
         setSize(juce::jlimit(minWidth, maxWidth, savedWidth), juce::jlimit(minHeight, maxHeight, savedHeight));
         sizeIsLive = true;
@@ -113,10 +116,8 @@ namespace fotosynth
     }
 
     FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters,
-                                                  PresetManager& presetManager,
-                                                  std::atomic<float>& customAspectValue,
-                                                  std::atomic<int>& recordSizeValue)
-        : presets(presetManager), customAspect(customAspectValue), recordSize(recordSizeValue)
+                                                  PresetManager& presetManager)
+        : presets(presetManager)
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
@@ -189,21 +190,10 @@ namespace fotosynth
         addChildComponent(recordButton);
         addChildComponent(showButton);
 
-        recordSizeBox.addItemList({ "1080p", "1440p", "4K" }, 1);
-        recordSizeBox.setSelectedId(juce::jlimit(0, 2, recordSize.load()) + 1, juce::dontSendNotification);
-        recordSizeBox.setTooltip("The recording's size: the length of its longer side is 1920, 2560 or 3840 pixels.");
-        recordSizeBox.onChange = [this] { recordSize.store(recordSizeBox.getSelectedId() - 1); };
-        addChildComponent(recordSizeBox);
-
         saveButton.onClick = [this] { nameEditor.isVisible() ? endNaming(true) : beginNaming(); };
         deleteButton.onClick = [this] { deleteClicked(); };
         addAndMakeVisible(saveButton);
         addAndMakeVisible(deleteButton);
-
-        flashGuardButton.setTooltip("Limits flashes to three a second. Lowers the risk for photosensitive viewers; not a guarantee.");
-        flashGuardButton.setColour(juce::ToggleButton::textColourId, textColour);
-        addAndMakeVisible(flashGuardButton);
-        flashGuardAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(parameters, ParamID::flashGuard, flashGuardButton);
 
         // The sliders and menus.
         const std::pair<const char*, const char*> sliders[] = {
@@ -234,19 +224,6 @@ namespace fotosynth
         };
         setUpMenu(sceneMenu, ParamID::scene, "Scene");
         setUpMenu(paletteMenu, ParamID::palette, "Palette");
-
-        // The frame menu sits in the preset row, so it has no label of its own.
-        setUpMenu(frameMenu, ParamID::frame, "Frame");
-        frameMenu.box.setTooltip("The picture's shape. Window fills whatever it is shown in.");
-        frameMenu.box.onChange = [this] { showCustomAspect(); };
-
-        customAspectEditor.setTooltip("A custom shape as width:height, for example 3:2 or 2.2:1");
-        customAspectEditor.setJustification(juce::Justification::centred);
-        customAspectEditor.onReturnKey = [this] { commitCustomAspect(); };
-        customAspectEditor.onFocusLost = [this] { commitCustomAspect(); };
-        customAspectEditor.onEscapeKey = [this] { showCustomAspect(); };
-        addChildComponent(customAspectEditor);
-        showCustomAspect();
 
         rebuildPresetMenu();
         refresh();
@@ -345,31 +322,6 @@ namespace fotosynth
         refresh();
     }
 
-    /// Shows the custom ratio box only while the Custom frame is chosen.
-    void FotosynthEditor::ControlsStrip::showCustomAspect()
-    {
-        const bool custom = frameMenu.box.getSelectedId() == numFrameShapes;
-        const float aspect = customAspect.load();
-        customAspectEditor.setText(aspect >= 1.0f ? juce::String(aspect, 2) + ":1" : "1:" + juce::String(1.0f / aspect, 2),
-                                   juce::dontSendNotification);
-        if (custom != customAspectEditor.isVisible())
-        {
-            customAspectEditor.setVisible(custom);
-            resized();
-        }
-    }
-
-    /// Reads "3:2", "3/2", "3x2" or "1.5" from the custom ratio box.
-    void FotosynthEditor::ControlsStrip::commitCustomAspect()
-    {
-        const auto text = customAspectEditor.getText().trim().replaceCharacters("/xX", ":::");
-        const auto first = text.upToFirstOccurrenceOf(":", false, false).getFloatValue();
-        const auto second = text.contains(":") ? text.fromFirstOccurrenceOf(":", false, false).getFloatValue() : 1.0f;
-        if (first > 0.0f && second > 0.0f)
-            customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, first / second));
-        showCustomAspect();
-    }
-
     void FotosynthEditor::ControlsStrip::refresh()
     {
         showCurrentPreset();
@@ -377,11 +329,9 @@ namespace fotosynth
         outputButton.setToggleState(isOutputShowing != nullptr && isOutputShowing(), juce::dontSendNotification);
 
         recordButton.setVisible(onRecordClicked != nullptr);
-        recordSizeBox.setVisible(onRecordClicked != nullptr);
         if (recordingState)
         {
             const auto recording = recordingState();
-            recordSizeBox.setEnabled(! recording.active);
             if (recording.active)
             {
                 const int total = (int) recording.seconds;
@@ -437,20 +387,8 @@ namespace fotosynth
         randomizeButton.setBounds(presetRow.removeFromLeft(88));
         presetRow.removeFromLeft(6);
         backButton.setBounds(presetRow.removeFromLeft(52));
-        flashGuardButton.setBounds(presetRow.removeFromRight(112));
-        presetRow.removeFromRight(8);
         outputButton.setBounds(presetRow.removeFromRight(66));
-        presetRow.removeFromRight(8);
-        if (customAspectEditor.isVisible())
-        {
-            customAspectEditor.setBounds(presetRow.removeFromRight(64));
-            presetRow.removeFromRight(4);
-        }
-        frameMenu.box.setBounds(presetRow.removeFromRight(92));
-        frameMenu.label.setBounds(presetRow.removeFromRight(40));
-        presetRow.removeFromRight(4);
-        recordSizeBox.setBounds(presetRow.removeFromRight(78));
-        presetRow.removeFromRight(4);
+        presetRow.removeFromRight(6);
         recordButton.setBounds(presetRow.removeFromRight(84));
         if (showButton.isVisible())
         {
@@ -474,6 +412,193 @@ namespace fotosynth
         for (auto* knob : knobs)
             place(knob->label, knob->slider);
         place(paletteMenu.label, paletteMenu.box);
+    }
+
+    FotosynthEditor::SettingsStrip::SettingsStrip(juce::AudioProcessorValueTreeState& parameters, FotosynthProcessor& processor)
+        : owner(processor)
+    {
+        const auto styleLabel = [this](juce::Label& label, const juce::String& text)
+        {
+            label.setText(text, juce::dontSendNotification);
+            label.setFont(juce::FontOptions(11.0f));
+            label.setColour(juce::Label::textColourId, textColour);
+            label.setJustificationType(juce::Justification::centredLeft);
+            label.setInterceptsMouseClicks(false, false);
+            addAndMakeVisible(label);
+        };
+        styleLabel(frameLabel, "Frame");
+        styleLabel(sizeLabel, "Recording size");
+        styleLabel(rateLabel, "Frame rate");
+        styleLabel(qualityLabel, "Recording quality");
+        styleLabel(estimateLabel, {});
+        estimateLabel.setColour(juce::Label::textColourId, textColour.withAlpha(0.7f));
+
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(ParamID::frame)))
+            frameBox.addItemList(choice->choices, 1);
+        frameBox.setTooltip("The picture's shape. Window fills whatever it is shown in.");
+        addAndMakeVisible(frameBox);
+        frameAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, ParamID::frame, frameBox);
+        frameBox.onChange = [this]
+        {
+            showCustomAspect();
+            showEstimate();
+        };
+
+        customAspectEditor.setTooltip("A custom shape as width:height, for example 3:2 or 2.2:1");
+        customAspectEditor.setJustification(juce::Justification::centred);
+        customAspectEditor.onReturnKey = [this] { commitCustomAspect(); };
+        customAspectEditor.onFocusLost = [this] { commitCustomAspect(); };
+        customAspectEditor.onEscapeKey = [this] { showCustomAspect(); };
+        addChildComponent(customAspectEditor);
+
+        for (int i = 0; i < numRecordSizes; ++i)
+            sizeBox.addItem(recordSizeNames[i], i + 1);
+        sizeBox.setSelectedId(juce::jlimit(0, numRecordSizes - 1, owner.recordSize.load()) + 1, juce::dontSendNotification);
+        sizeBox.setTooltip("The length of the recording's longer side: 1920, 2560 or 3840 pixels.");
+        sizeBox.onChange = [this]
+        {
+            owner.recordSize.store(sizeBox.getSelectedId() - 1);
+            showEstimate();
+        };
+        addAndMakeVisible(sizeBox);
+
+        for (int i = 0; i < numRecordFrameRates; ++i)
+            rateBox.addItem(juce::String(recordFrameRates[i]) + " fps", i + 1);
+        rateBox.setSelectedId(juce::jlimit(0, numRecordFrameRates - 1, owner.recordRate.load()) + 1, juce::dontSendNotification);
+        rateBox.setTooltip("60 is smoothest. 30 makes smaller files and is what some social apps play back.");
+        rateBox.onChange = [this]
+        {
+            owner.recordRate.store(rateBox.getSelectedId() - 1);
+            showEstimate();
+        };
+        addAndMakeVisible(rateBox);
+
+        qualitySlider.setSliderStyle(juce::Slider::LinearBar);
+        qualitySlider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+        qualitySlider.setRange(0.0, 1.0);
+        qualitySlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff3fb6a8));
+        qualitySlider.setColour(juce::Slider::backgroundColourId, trackColour);
+        qualitySlider.setDoubleClickReturnValue(true, defaultRecordQuality);
+        qualitySlider.setValue(owner.recordQuality.load(), juce::dontSendNotification);
+        qualitySlider.setTooltip("Left for smaller files, right for a cleaner picture. Double-click for the standard setting.");
+        qualitySlider.onValueChange = [this]
+        {
+            owner.recordQuality.store((float) qualitySlider.getValue());
+            showEstimate();
+        };
+        addAndMakeVisible(qualitySlider);
+
+        flashGuardButton.setTooltip("Limits flashes to three a second. Lowers the risk for photosensitive viewers; not a guarantee.");
+        flashGuardButton.setColour(juce::ToggleButton::textColourId, textColour);
+        addAndMakeVisible(flashGuardButton);
+        flashGuardAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(parameters, ParamID::flashGuard, flashGuardButton);
+
+        showCustomAspect();
+        showEstimate();
+    }
+
+    /// Shows the custom ratio box only while the Custom frame is chosen.
+    void FotosynthEditor::SettingsStrip::showCustomAspect()
+    {
+        const bool custom = frameBox.getSelectedId() == numFrameShapes;
+        const float aspect = owner.customAspect.load();
+        customAspectEditor.setText(aspect >= 1.0f ? juce::String(aspect, 2) + ":1" : "1:" + juce::String(1.0f / aspect, 2),
+                                   juce::dontSendNotification);
+        if (custom != customAspectEditor.isVisible())
+        {
+            customAspectEditor.setVisible(custom);
+            resized();
+        }
+    }
+
+    /// Reads "3:2", "3/2", "3x2" or "1.5" from the custom ratio box.
+    void FotosynthEditor::SettingsStrip::commitCustomAspect()
+    {
+        const auto text = customAspectEditor.getText().trim().replaceCharacters("/xX", ":::");
+        const auto first = text.upToFirstOccurrenceOf(":", false, false).getFloatValue();
+        const auto second = text.contains(":") ? text.fromFirstOccurrenceOf(":", false, false).getFloatValue() : 1.0f;
+        if (first > 0.0f && second > 0.0f)
+            owner.customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, first / second));
+        showCustomAspect();
+        showEstimate();
+    }
+
+    /// The recording's pixel size, bit rate and size on disk for the current choices.
+    void FotosynthEditor::SettingsStrip::showEstimate()
+    {
+        // The Window frame follows whatever the picture is shown in; assume 16:9 for the estimate.
+        const int shape = juce::jlimit(0, numFrameShapes - 1, frameBox.getSelectedId() - 1);
+        float aspect = frameShapes[shape].aspect;
+        if (aspect < 0.0f)
+            aspect = owner.customAspect.load();
+        const bool assumed = shape == 0; // the Window frame
+        if (assumed)
+            aspect = 16.0f / 9.0f;
+
+        int width = 0, height = 0;
+        recordDimensions(aspect, recordLongEdges[juce::jlimit(0, numRecordSizes - 1, owner.recordSize.load())], width, height);
+        const int rate = recordFrameRates[juce::jlimit(0, numRecordFrameRates - 1, owner.recordRate.load())];
+        const double video = videoBitRate(width, height, rate, owner.recordQuality.load());
+        const double megabytesPerMinute = (video + audioBitRate) * 60.0 / 8.0e6;
+
+        juce::String text;
+        text << juce::String(width) << " x " << juce::String(height) << (assumed ? " in a 16:9 window" : "")
+             << ",  " << juce::String(juce::roundToInt(video / 1.0e6)) << " Mbit/s,  about "
+             << juce::String(juce::roundToInt(megabytesPerMinute / 10.0) * 10) << " MB a minute";
+        if (text != shownEstimate)
+        {
+            shownEstimate = text;
+            estimateLabel.setText(text, juce::dontSendNotification);
+        }
+    }
+
+    void FotosynthEditor::SettingsStrip::refresh(bool recording)
+    {
+        // A take keeps the size, rate and quality it started with.
+        sizeBox.setEnabled(! recording);
+        rateBox.setEnabled(! recording);
+        qualitySlider.setEnabled(! recording);
+        showEstimate();
+    }
+
+    void FotosynthEditor::SettingsStrip::paint(juce::Graphics& g)
+    {
+        g.fillAll(juce::Colour(0xff0b0c12));
+        g.setColour(trackColour);
+        g.fillRect(getLocalBounds().removeFromTop(1));
+    }
+
+    void FotosynthEditor::SettingsStrip::resized()
+    {
+        auto area = getLocalBounds().reduced(10, 8);
+        constexpr int gap = 12;
+
+        const auto column = [&area](int width, juce::Label& label, juce::Component& control)
+        {
+            auto c = area.removeFromLeft(width);
+            area.removeFromLeft(gap);
+            label.setBounds(c.removeFromTop(16));
+            control.setBounds(c.removeFromBottom(22));
+            return c;
+        };
+
+        column(100, frameLabel, frameBox);
+        if (customAspectEditor.isVisible())
+        {
+            customAspectEditor.setBounds(area.removeFromLeft(64).removeFromBottom(22));
+            area.removeFromLeft(gap);
+        }
+        column(100, sizeLabel, sizeBox);
+        column(84, rateLabel, rateBox);
+
+        flashGuardButton.setBounds(area.removeFromRight(112).removeFromBottom(22));
+        area.removeFromRight(gap);
+
+        // Quality takes what is left: the slider under its label, the estimate beside the label.
+        auto top = area.removeFromTop(16);
+        qualityLabel.setBounds(top.removeFromLeft(104));
+        estimateLabel.setBounds(top);
+        qualitySlider.setBounds(area.removeFromBottom(22));
     }
 
     FotosynthEditor::ResizeGrip::ResizeGrip(FotosynthEditor& e) : editor(e)
@@ -525,31 +650,44 @@ namespace fotosynth
         return getLocalBounds().withTrimmedBottom(statusHeight).removeFromBottom(analysisHeight);
     }
 
+    juce::Rectangle<int> FotosynthEditor::settingsArea() const
+    {
+        if (! fotosynth.showSettings.load())
+            return {};
+        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight()).removeFromBottom(settingsHeight);
+    }
+
     juce::Rectangle<int> FotosynthEditor::controlsArea() const
     {
         if (! fotosynth.showControls.load())
             return {};
-        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight()).removeFromBottom(controlsHeight);
+        return getLocalBounds()
+            .withTrimmedBottom(statusHeight + analysisArea().getHeight() + settingsArea().getHeight())
+            .removeFromBottom(controlsHeight);
     }
 
     juce::Rectangle<int> FotosynthEditor::pictureArea() const
     {
-        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight() + controlsArea().getHeight());
+        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight()
+                                                  + settingsArea().getHeight() + controlsArea().getHeight());
     }
 
-    /// The clickable words at the right of the status line: 0 controls, 1 analysis.
+    /// The clickable words at the right of the status line: 0 controls, 1 settings, 2 analysis.
     juce::Rectangle<int> FotosynthEditor::toggleArea(int index) const
     {
         auto area = statusArea().withTrimmedRight(statusHeight + 4);
-        auto analysis = area.removeFromRight(62);
-        auto controlsToggle = area.removeFromRight(62);
-        return index == 0 ? controlsToggle : analysis;
+        const auto analysis = area.removeFromRight(62);
+        const auto settingsToggle = area.removeFromRight(62);
+        const auto controlsToggle = area.removeFromRight(62);
+        return index == 0 ? controlsToggle : index == 1 ? settingsToggle : analysis;
     }
 
     void FotosynthEditor::layoutPicture()
     {
         controls.setVisible(fotosynth.showControls.load());
         controls.setBounds(controlsArea());
+        settings.setVisible(fotosynth.showSettings.load());
+        settings.setBounds(settingsArea());
        #if JUCE_MAC
         metalHost.setBounds(pictureArea());
        #endif
@@ -572,6 +710,8 @@ namespace fotosynth
         if (toggleArea(0).contains(event.getPosition()))
             toggled = &fotosynth.showControls;
         else if (toggleArea(1).contains(event.getPosition()))
+            toggled = &fotosynth.showSettings;
+        else if (toggleArea(2).contains(event.getPosition()))
             toggled = &fotosynth.showAnalysis;
 
         if (toggled != nullptr)
@@ -612,7 +752,8 @@ namespace fotosynth
             g.drawText(word, toggleArea(index), juce::Justification::centred);
         };
         toggle(0, "controls", fotosynth.showControls.load());
-        toggle(1, "analysis", fotosynth.showAnalysis.load());
+        toggle(1, "settings", fotosynth.showSettings.load());
+        toggle(2, "analysis", fotosynth.showAnalysis.load());
         g.setColour(textColour);
         const auto textArea = status.withTrimmedLeft(8).withRight(toggleArea(0).getX() - 8);
         g.drawText(statusText, textArea, juce::Justification::centredLeft, true);
@@ -754,6 +895,14 @@ namespace fotosynth
             updateStatusText();
         if (tick % 8 == 0 && fotosynth.showControls.load())
             controls.refresh();
+        if (tick % 8 == 0 && fotosynth.showSettings.load())
+        {
+            bool recording = false;
+           #if JUCE_MAC
+            recording = nativeView != nullptr && fotosynth.visualEngine().recordingStatus().recording;
+           #endif
+            settings.refresh(recording);
+        }
         if (fotosynth.showAnalysis.load())
             repaint(analysisArea());
     }
