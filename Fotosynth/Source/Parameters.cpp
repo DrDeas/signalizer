@@ -4,6 +4,7 @@
 */
 
 #include "Parameters.h"
+#include "Render/Palettes.h"
 
 namespace fotosynth
 {
@@ -21,6 +22,27 @@ namespace fotosynth
         layout.add(std::make_unique<Float>(
             juce::ParameterID { ParamID::brightness, 1 }, "Brightness",
             juce::NormalisableRange<float> { 0.0f, 1.0f }, 0.5f));
+
+        const auto unit = [&layout](const char* id, const char* name, float defaultValue)
+        {
+            layout.add(std::make_unique<Float>(
+                juce::ParameterID { id, 1 }, name,
+                juce::NormalisableRange<float> { 0.0f, 1.0f }, defaultValue));
+        };
+        unit(ParamID::chaos, "Chaos", 0.5f);
+        unit(ParamID::trails, "Trails", 0.3f);
+        unit(ParamID::heat, "Heat", 0.5f);
+        unit(ParamID::vignette, "Vignette", 0.3f);
+
+        // 0 off, 1 mirror, 2 quad, 3 to 12 kaleidoscope segments.
+        layout.add(std::make_unique<juce::AudioParameterInt>(
+            juce::ParameterID { ParamID::symmetry, 1 }, "Symmetry", 0, 12, 0));
+
+        juce::StringArray paletteNames;
+        for (const auto& palette : palettes)
+            paletteNames.add(palette.name);
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParamID::palette, 1 }, "Palette", paletteNames, 0));
 
         return layout;
     }

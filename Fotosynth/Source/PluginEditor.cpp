@@ -17,10 +17,8 @@ namespace fotosynth
     }
 
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
-        : AudioProcessorEditor(&p), fotosynth(p)
+        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters)
     {
-        reactValue = fotosynth.parameters.getRawParameterValue(ParamID::react);
-        brightnessValue = fotosynth.parameters.getRawParameterValue(ParamID::brightness);
 
         setOpaque(true);
 
@@ -31,9 +29,16 @@ namespace fotosynth
             // The view reads these atomics on the main thread, once a frame.
             // It is stopped in the destructor before any of them go away.
             auto* snapshot = &fotosynth.snapshot;
-            auto* react = reactValue;
-            auto* brightness = brightnessValue;
-            metalView->setFrameSource([snapshot, react, brightness]
+            auto& parameters = fotosynth.parameters;
+            auto* react = parameters.getRawParameterValue(ParamID::react);
+            auto* brightness = parameters.getRawParameterValue(ParamID::brightness);
+            auto* chaos = parameters.getRawParameterValue(ParamID::chaos);
+            auto* trails = parameters.getRawParameterValue(ParamID::trails);
+            auto* heat = parameters.getRawParameterValue(ParamID::heat);
+            auto* vignette = parameters.getRawParameterValue(ParamID::vignette);
+            auto* symmetry = parameters.getRawParameterValue(ParamID::symmetry);
+            auto* palette = parameters.getRawParameterValue(ParamID::palette);
+            metalView->setFrameSource([=]
             {
                 const auto relaxed = std::memory_order_relaxed;
                 FrameInputs inputs;
@@ -45,6 +50,12 @@ namespace fotosynth
                 inputs.kickStrength = snapshot->kickStrength.load(relaxed);
                 inputs.react = react->load(relaxed);
                 inputs.brightness = brightness->load(relaxed);
+                inputs.chaos = chaos->load(relaxed);
+                inputs.trails = trails->load(relaxed);
+                inputs.heat = heat->load(relaxed);
+                inputs.vignette = vignette->load(relaxed);
+                inputs.symmetry = juce::roundToInt(symmetry->load(relaxed));
+                inputs.palette = juce::roundToInt(palette->load(relaxed));
                 return inputs;
             });
             metalHost.setView(metalView->nativeView());
@@ -66,8 +77,8 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 480, minHeight = 270 + statusHeight + analysisHeight;
-        int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight;
+        const int minWidth = 560, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
+        int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
             const auto screen = display->userBounds.toNearestInt();
@@ -78,6 +89,7 @@ namespace fotosynth
         // Resizable, but with our own corner grip in place of JUCE's (see ResizeGrip).
         setResizable(true, false);
         addAndMakeVisible(resizeGrip);
+        addChildComponent(controls);
         setResizeLimits(minWidth, minHeight, maxWidth, maxHeight);
         setSize(juce::jlimit(minWidth, maxWidth, savedWidth), juce::jlimit(minHeight, maxHeight, savedHeight));
         sizeIsLive = true;
@@ -94,6 +106,67 @@ namespace fotosynth
         metalHost.setView(nullptr);
         metalView.reset();
        #endif
+    }
+
+    FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters)
+    {
+        const auto styleLabel = [this](juce::Label& label, const juce::String& text)
+        {
+            label.setText(text, juce::dontSendNotification);
+            label.setFont(juce::FontOptions(11.0f));
+            label.setColour(juce::Label::textColourId, textColour);
+            label.setJustificationType(juce::Justification::centredLeft);
+            label.setInterceptsMouseClicks(false, false);
+            addAndMakeVisible(label);
+        };
+
+        const std::pair<const char*, const char*> sliders[] = {
+            { ParamID::react, "React" }, { ParamID::chaos, "Chaos" }, { ParamID::trails, "Trails" },
+            { ParamID::heat, "Heat" }, { ParamID::brightness, "Brightness" },
+            { ParamID::symmetry, "Symmetry" }, { ParamID::vignette, "Vignette" },
+        };
+        for (const auto& [id, name] : sliders)
+        {
+            auto* knob = knobs.add(new Knob());
+            styleLabel(knob->label, name);
+            knob->slider.setSliderStyle(juce::Slider::LinearBar);
+            knob->slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
+            knob->slider.setColour(juce::Slider::trackColourId, juce::Colour(0xff3fb6a8));
+            knob->slider.setColour(juce::Slider::backgroundColourId, trackColour);
+            knob->slider.setDoubleClickReturnValue(true, parameters.getParameter(id)->convertFrom0to1(parameters.getParameter(id)->getDefaultValue()));
+            addAndMakeVisible(knob->slider);
+            knob->attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(parameters, id, knob->slider);
+        }
+
+        styleLabel(paletteLabel, "Palette");
+        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(ParamID::palette)))
+            paletteBox.addItemList(choice->choices, 1);
+        addAndMakeVisible(paletteBox);
+        paletteAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, ParamID::palette, paletteBox);
+    }
+
+    void FotosynthEditor::ControlsStrip::paint(juce::Graphics& g)
+    {
+        g.fillAll(juce::Colour(0xff0b0c12));
+    }
+
+    void FotosynthEditor::ControlsStrip::resized()
+    {
+        auto area = getLocalBounds().reduced(10, 8);
+        const int columns = knobs.size() + 1;
+        const int gap = 10;
+        const int columnWidth = (area.getWidth() - gap * (columns - 1)) / columns;
+
+        const auto place = [&area, columnWidth, gap](juce::Label& label, juce::Component& control)
+        {
+            auto column = area.removeFromLeft(columnWidth);
+            area.removeFromLeft(gap);
+            label.setBounds(column.removeFromTop(16));
+            control.setBounds(column.removeFromBottom(22));
+        };
+        for (auto* knob : knobs)
+            place(knob->label, knob->slider);
+        place(paletteLabel, paletteBox);
     }
 
     FotosynthEditor::ResizeGrip::ResizeGrip(FotosynthEditor& e) : editor(e)
@@ -145,13 +218,31 @@ namespace fotosynth
         return getLocalBounds().withTrimmedBottom(statusHeight).removeFromBottom(analysisHeight);
     }
 
+    juce::Rectangle<int> FotosynthEditor::controlsArea() const
+    {
+        if (! fotosynth.showControls.load())
+            return {};
+        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight()).removeFromBottom(controlsHeight);
+    }
+
     juce::Rectangle<int> FotosynthEditor::pictureArea() const
     {
-        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight());
+        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight() + controlsArea().getHeight());
+    }
+
+    /// The clickable words at the right of the status line: 0 controls, 1 analysis.
+    juce::Rectangle<int> FotosynthEditor::toggleArea(int index) const
+    {
+        auto area = statusArea().withTrimmedRight(statusHeight + 4);
+        auto analysis = area.removeFromRight(62);
+        auto controlsToggle = area.removeFromRight(62);
+        return index == 0 ? controlsToggle : analysis;
     }
 
     void FotosynthEditor::layoutPicture()
     {
+        controls.setVisible(fotosynth.showControls.load());
+        controls.setBounds(controlsArea());
        #if JUCE_MAC
         metalHost.setBounds(pictureArea());
        #endif
@@ -169,10 +260,16 @@ namespace fotosynth
 
     void FotosynthEditor::mouseUp(const juce::MouseEvent& event)
     {
-        // Clicking the status line shows or hides the analysis strip.
-        if (statusArea().contains(event.getPosition()))
+        // The words at the right of the status line show or hide each strip.
+        std::atomic<bool>* toggled = nullptr;
+        if (toggleArea(0).contains(event.getPosition()))
+            toggled = &fotosynth.showControls;
+        else if (toggleArea(1).contains(event.getPosition()))
+            toggled = &fotosynth.showAnalysis;
+
+        if (toggled != nullptr)
         {
-            fotosynth.showAnalysis.store(! fotosynth.showAnalysis.load());
+            toggled->store(! toggled->load());
             layoutPicture();
             repaint();
         }
@@ -201,10 +298,16 @@ namespace fotosynth
         g.fillRect(status);
         g.setColour(textColour);
         g.setFont(juce::FontOptions(12.0f));
-        // The toggle sits at the right, clear of the resize corner.
-        auto textArea = status.reduced(8, 0).withTrimmedRight(18);
-        const juce::String toggle = fotosynth.showAnalysis.load() ? "hide analysis" : "show analysis";
-        g.drawText(toggle, textArea.removeFromRight(96), juce::Justification::centredRight);
+        // Two toggles sit at the right, clear of the resize corner; lit when their strip is open.
+        const auto toggle = [this, &g](int index, const char* word, bool open)
+        {
+            g.setColour(open ? juce::Colour(0xfff0a04a) : textColour.withAlpha(0.55f));
+            g.drawText(word, toggleArea(index), juce::Justification::centred);
+        };
+        toggle(0, "controls", fotosynth.showControls.load());
+        toggle(1, "analysis", fotosynth.showAnalysis.load());
+        g.setColour(textColour);
+        const auto textArea = status.withTrimmedLeft(8).withRight(toggleArea(0).getX() - 8);
         g.drawText(statusText, textArea, juce::Justification::centredLeft, true);
     }
 

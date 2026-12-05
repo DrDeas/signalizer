@@ -121,6 +121,7 @@ namespace fotosynth
         state.setProperty("editorWidth", editorWidth.load(), nullptr);
         state.setProperty("editorHeight", editorHeight.load(), nullptr);
         state.setProperty("showAnalysis", showAnalysis.load(), nullptr);
+        state.setProperty("showControls", showControls.load(), nullptr);
         if (auto xml = state.createXml())
             copyXmlToBinary(*xml, destData);
     }
@@ -133,8 +134,9 @@ namespace fotosynth
             if (state.isValid() && state.hasType(parameters.state.getType()))
             {
                 editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 960)));
-                editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 564)));
+                editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 622)));
                 showAnalysis.store((bool) state.getProperty("showAnalysis", false));
+                showControls.store((bool) state.getProperty("showControls", true));
                 parameters.replaceState(state);
             }
         }

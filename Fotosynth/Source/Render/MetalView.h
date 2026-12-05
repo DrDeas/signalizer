@@ -22,8 +22,14 @@ namespace fotosynth
         float bass = 0.0f, mid = 0.0f, high = 0.0f; ///< band envelopes, 0..1
         unsigned int kicks = 0;  ///< running count of low-band hits
         float kickStrength = 0.0f;
-        float react = 0.5f;      ///< React parameter, 0..1
-        float brightness = 0.5f; ///< Brightness parameter, 0..1
+        float react = 0.5f;      ///< how hard the music moves the picture, 0..1
+        float brightness = 0.5f; ///< exposure, 0..1
+        float chaos = 0.5f;      ///< turbulence, 0..1
+        float trails = 0.3f;     ///< how long the previous picture lingers, 0..1
+        float heat = 0.5f;       ///< glow, 0..1
+        float vignette = 0.3f;   ///< darkening toward the edges, 0..1
+        int symmetry = 0;        ///< 0 off, 1 mirror, 2 quad, 3..12 kaleidoscope segments
+        int palette = 0;         ///< index into `palettes`
     };
 
     /// Counters the status line shows, so problems can be reported precisely.

@@ -41,6 +41,28 @@ namespace fotosynth
             int startWidth = 0, startHeight = 0;
         };
 
+        /// A row of sliders for the look, each attached to its host parameter.
+        class ControlsStrip final : public juce::Component
+        {
+        public:
+            explicit ControlsStrip(juce::AudioProcessorValueTreeState&);
+            void paint(juce::Graphics&) override;
+            void resized() override;
+
+        private:
+            struct Knob
+            {
+                juce::Label label;
+                juce::Slider slider;
+                std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+            };
+
+            juce::OwnedArray<Knob> knobs;
+            juce::Label paletteLabel;
+            juce::ComboBox paletteBox;
+            std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> paletteAttachment;
+        };
+
         void timerCallback() override;
         void layoutPicture();
         void paintAnalysis(juce::Graphics&, juce::Rectangle<int>);
@@ -48,14 +70,15 @@ namespace fotosynth
 
         juce::Rectangle<int> statusArea() const;
         juce::Rectangle<int> analysisArea() const;
+        juce::Rectangle<int> controlsArea() const;
+        juce::Rectangle<int> toggleArea(int index) const;
         juce::Rectangle<int> pictureArea() const;
 
         static constexpr int statusHeight = 24;
         static constexpr int analysisHeight = 84;
+        static constexpr int controlsHeight = 58;
 
         FotosynthProcessor& fotosynth;
-        std::atomic<float>* reactValue = nullptr;
-        std::atomic<float>* brightnessValue = nullptr;
 
        #if JUCE_MAC
         std::unique_ptr<MetalView> metalView;
@@ -63,6 +86,7 @@ namespace fotosynth
        #endif
 
         ResizeGrip resizeGrip { *this };
+        ControlsStrip controls;
 
         juce::String rendererNote;
         juce::String statusText;

@@ -9,10 +9,11 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 2 of the first release: the plugin skeleton plus audio analysis. One test
-picture (warped smoke driven by bass, mids, highs and kicks), two host parameters
-(React, Brightness) and a status line. Click the status line to show the analysis
-strip: band meters, kick and accent lamps, and the host's beat and bar position.
+Step 3 of the first release: the shared look pipeline. One scene (ink: warped
+smoke) drawn through symmetry, trails and bloom, in eight palettes. Host
+parameters: React, Chaos, Trails, Heat, Brightness, Symmetry, Vignette, Palette.
+The words at the right of the status line show or hide the controls strip and
+the analysis strip (band meters, kick and accent lamps, beat and bar position).
 
 ## Build and install on a Mac
 
@@ -34,4 +35,7 @@ only targets this Mac's processor.
 - `Source/Analysis/Analyzer.*` - band envelopes and kick detection; plain C++, tested in `Tests/`
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/MetalView.*` - the Metal renderer, behind a plain C++ interface
+- `Source/Render/Shaders.h` - the shader source, one function per pass
+- `Source/Render/Palettes.h` - the colour palettes
+- `Tools/preview/` - renders the shaders in a browser (WebGL), to check the look without a Mac
 - `scripts/build-mac.sh` - build, sign, install and validate

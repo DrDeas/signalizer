@@ -20,6 +20,12 @@ namespace fotosynth
     {
         inline constexpr const char* react = "react";
         inline constexpr const char* brightness = "brightness";
+        inline constexpr const char* chaos = "chaos";
+        inline constexpr const char* trails = "trails";
+        inline constexpr const char* heat = "heat";
+        inline constexpr const char* symmetry = "symmetry";
+        inline constexpr const char* vignette = "vignette";
+        inline constexpr const char* palette = "palette";
     }
 
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
