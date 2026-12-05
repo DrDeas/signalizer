@@ -80,6 +80,7 @@ namespace
     id<MTLRenderPipelineState> _scenePipelines[fotosynth::numScenes];
     id<MTLRenderPipelineState> _framePipeline, _brightPipeline, _blurPipeline, _outputPipeline;
     id<MTLSamplerState> _sampler;
+    id<MTLTexture> _audioData;
 
     id<MTLTexture> _sceneTexture;
     id<MTLTexture> _accum[2];
@@ -110,15 +111,34 @@ namespace
     fotosynth::RenderStats _stats;
 }
 
+/// A pipeline for one pass. `vertex` is nil for a full-screen pass. A pass
+/// drawn as points adds each point's light to what is already there.
 - (id<MTLRenderPipelineState>)pipelineWithLibrary:(id<MTLLibrary>)library
+                                           vertex:(NSString*)vertex
                                          fragment:(NSString*)fragment
                                            format:(MTLPixelFormat)format
                                             error:(NSString**)error
 {
     MTLRenderPipelineDescriptor* descriptor = [MTLRenderPipelineDescriptor new];
-    descriptor.vertexFunction = [library newFunctionWithName:@"fs_vertex"];
+    descriptor.vertexFunction = [library newFunctionWithName:vertex != nil ? vertex : @"fs_vertex"];
     descriptor.fragmentFunction = [library newFunctionWithName:fragment];
     descriptor.colorAttachments[0].pixelFormat = format;
+    if (vertex != nil)
+    {
+        descriptor.colorAttachments[0].blendingEnabled = YES;
+        descriptor.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
+        descriptor.colorAttachments[0].alphaBlendOperation = MTLBlendOperationAdd;
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorOne;
+        descriptor.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOne;
+        descriptor.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+        descriptor.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOne;
+    }
+    if (descriptor.vertexFunction == nil || descriptor.fragmentFunction == nil)
+    {
+        if (error != nullptr)
+            *error = [NSString stringWithFormat:@"shader function %@ is missing", descriptor.fragmentFunction == nil ? fragment : vertex];
+        return nil;
+    }
 
     NSError* pipelineError = nil;
     id<MTLRenderPipelineState> pipeline = [_device newRenderPipelineStateWithDescriptor:descriptor error:&pipelineError];
@@ -149,14 +169,15 @@ namespace
     for (int i = 0; i < fotosynth::numScenes; ++i)
     {
         NSString* fragment = [NSString stringWithUTF8String:fotosynth::scenes[i].fragment];
-        _scenePipelines[i] = [self pipelineWithLibrary:library fragment:fragment format:workingFormat error:error];
+        NSString* vertex = fotosynth::scenes[i].vertex != nullptr ? [NSString stringWithUTF8String:fotosynth::scenes[i].vertex] : nil;
+        _scenePipelines[i] = [self pipelineWithLibrary:library vertex:vertex fragment:fragment format:workingFormat error:error];
         if (_scenePipelines[i] == nil)
             return nil;
     }
-    _framePipeline = [self pipelineWithLibrary:library fragment:@"fs_frame" format:workingFormat error:error];
-    _brightPipeline = [self pipelineWithLibrary:library fragment:@"fs_bright" format:workingFormat error:error];
-    _blurPipeline = [self pipelineWithLibrary:library fragment:@"fs_blur" format:workingFormat error:error];
-    _outputPipeline = [self pipelineWithLibrary:library fragment:@"fs_output" format:MTLPixelFormatBGRA8Unorm error:error];
+    _framePipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_frame" format:workingFormat error:error];
+    _brightPipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_bright" format:workingFormat error:error];
+    _blurPipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_blur" format:workingFormat error:error];
+    _outputPipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_output" format:MTLPixelFormatBGRA8Unorm error:error];
     if (_framePipeline == nil || _brightPipeline == nil || _blurPipeline == nil || _outputPipeline == nil)
         return nil;
 
@@ -166,6 +187,16 @@ namespace
     sampler.sAddressMode = MTLSamplerAddressModeMirrorRepeat;
     sampler.tAddressMode = MTLSamplerAddressModeMirrorRepeat;
     _sampler = [device newSamplerStateWithDescriptor:sampler];
+
+    // The spectrum and waveform, for scenes that draw the sound itself.
+    MTLTextureDescriptor* dataDescriptor =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Float
+                                                           width:fotosynth::audioDataWidth
+                                                          height:fotosynth::audioDataRows
+                                                       mipmapped:NO];
+    dataDescriptor.usage = MTLTextureUsageShaderRead;
+    dataDescriptor.storageMode = device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+    _audioData = [device newTextureWithDescriptor:dataDescriptor];
 
     _statsWindowStart = CACurrentMediaTime();
     return self;
@@ -360,7 +391,40 @@ namespace
     id<MTLTexture> picture = _accum[1 - _accumIndex];
 
     const int scene = std::min(std::max(inputs.scene, 0), fotosynth::numScenes - 1);
-    [self runPass:_scenePipelines[scene] on:commandBuffer target:_sceneTexture uniforms:uniforms textureA:nil textureB:nil];
+    const fotosynth::SceneInfo& info = fotosynth::scenes[scene];
+
+    if (info.usesAudioData)
+    {
+        static_assert(fotosynth::FrameInputs::audioDataPoints == fotosynth::audioDataWidth, "the data texture is one point wide per texel");
+        const float* rows[fotosynth::audioDataRows] = { inputs.spectrum, inputs.spectrumPeaks, inputs.waveformLeft, inputs.waveformRight };
+        for (int row = 0; row < fotosynth::audioDataRows; ++row)
+            [_audioData replaceRegion:MTLRegionMake2D(0, (NSUInteger) row, fotosynth::audioDataWidth, 1)
+                          mipmapLevel:0
+                            withBytes:rows[row]
+                          bytesPerRow:fotosynth::audioDataWidth * sizeof(float)];
+    }
+
+    if (info.pointCount > 0)
+    {
+        // A scene drawn as points: start from the background colour and
+        // add the light of every point.
+        MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = _sceneTexture;
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(_palette[0][0], _palette[0][1], _palette[0][2], 1.0);
+
+        id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];
+        [encoder setRenderPipelineState:_scenePipelines[scene]];
+        [encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:0];
+        [encoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:(NSUInteger) info.pointCount];
+        [encoder endEncoding];
+    }
+    else
+    {
+        [self runPass:_scenePipelines[scene] on:commandBuffer target:_sceneTexture uniforms:uniforms
+             textureA:info.usesAudioData ? _audioData : nil textureB:nil];
+    }
     [self runPass:_framePipeline on:commandBuffer target:picture uniforms:uniforms textureA:_sceneTexture textureB:previous];
     [self runPass:_brightPipeline on:commandBuffer target:_bloom[0] uniforms:uniforms textureA:picture textureB:nil];
 

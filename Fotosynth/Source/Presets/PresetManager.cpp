@@ -31,6 +31,10 @@ namespace fotosynth
             { "Lantern Plate",       3,    5,     0,  0.70f, 0.20f, 0.10f, 0.40f, 0.55f, 0.35f },
             { "Frost Lattice",       3,    4,     4,  0.80f, 0.30f, 0.45f, 0.60f, 0.50f, 0.20f },
             { "Graphite Study",      1,    6,     2,  0.50f, 0.55f, 0.00f, 0.25f, 0.55f, 0.45f },
+            { "Lagoon Analyser",     4,    0,     0,  0.60f, 0.00f, 0.10f, 0.40f, 0.50f, 0.20f },
+            { "Voltage Bars",        4,    7,     0,  0.80f, 0.70f, 0.25f, 0.55f, 0.50f, 0.20f },
+            { "Ember Swarm",         5,    1,     0,  0.80f, 0.20f, 0.25f, 0.50f, 0.50f, 0.30f },
+            { "Borealis Bloom",      5,    2,     6,  0.90f, 0.35f, 0.45f, 0.60f, 0.50f, 0.20f },
         };
 
         const FactoryPreset* findFactory(const juce::String& name)

@@ -29,6 +29,15 @@ namespace fotosynth
         unsigned int accents = 0; ///< running count of accents
         bool flashGuard = true;  ///< limit flashes to three a second
         float aspect = 0.0f;     ///< the picture's width over height; 0 fills the display
+
+        /// For scenes that draw the sound itself (see SceneInfo::usesAudioData):
+        /// the spectrum and its peak-hold trace, each 0..1 on a logarithmic
+        /// frequency scale, and the left and right waveform, -1..1.
+        static constexpr int audioDataPoints = 256;
+        float spectrum[audioDataPoints] = {};
+        float spectrumPeaks[audioDataPoints] = {};
+        float waveformLeft[audioDataPoints] = {};
+        float waveformRight[audioDataPoints] = {};
     };
 
     /// Counters the status line shows, so problems can be reported precisely.

@@ -12,18 +12,28 @@ namespace fotosynth
 {
     struct SceneInfo
     {
-        const char* name;      ///< shown to the user and to the host
-        const char* fragment;  ///< the scene's fragment function in Shaders.h
+        const char* name;       ///< shown to the user and to the host
+        const char* fragment;   ///< the scene's fragment function in Shaders.h
+        const char* vertex;     ///< for a scene drawn as points: its vertex function; otherwise null
+        int pointCount;         ///< for a scene drawn as points: how many
+        bool usesAudioData;     ///< the scene reads the spectrum and waveform
     };
 
     // The order is saved in sessions as the Scene parameter's value:
     // add new scenes at the end, never reorder or remove.
     inline constexpr SceneInfo scenes[] = {
-        { "Drift",     "fs_scene_drift" },
-        { "Monolith",  "fs_scene_monolith" },
-        { "Conduit",   "fs_scene_conduit" },
-        { "Resonance", "fs_scene_resonance" },
+        { "Drift",       "fs_scene_drift",       nullptr,                0,      false },
+        { "Monolith",    "fs_scene_monolith",    nullptr,                0,      false },
+        { "Conduit",     "fs_scene_conduit",     nullptr,                0,      false },
+        { "Resonance",   "fs_scene_resonance",   nullptr,                0,      false },
+        { "Spectra",     "fs_scene_spectra",     nullptr,                0,      true  },
+        { "Murmuration", "fs_scene_murmuration", "vs_scene_murmuration", 200000, false },
     };
 
     inline constexpr int numScenes = (int) (sizeof(scenes) / sizeof(scenes[0]));
+
+    /// The size of the texture that carries the spectrum and waveform to a
+    /// scene: row 0 the spectrum, row 1 its peaks, rows 2 and 3 the left
+    /// and right waveform.
+    inline constexpr int audioDataWidth = 256, audioDataRows = 4;
 }

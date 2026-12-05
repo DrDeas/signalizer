@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(Fotosynth VERSION 0.9.0 LANGUAGES C CXX)
+project(Fotosynth VERSION 0.10.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -46,6 +46,7 @@ target_sources(Fotosynth PRIVATE
     Source/PluginEditor.cpp
     Source/Parameters.cpp
     Source/Analysis/Analyzer.cpp
+    Source/Analysis/Spectrum.cpp
     Source/Presets/PresetManager.cpp)
 
 if(APPLE)
@@ -86,6 +87,9 @@ add_test(NAME FotosynthAnalyzer COMMAND FotosynthTests)
 add_executable(FotosynthGuardTests EXCLUDE_FROM_ALL Tests/FlashGuardTests.cpp)
 add_test(NAME FotosynthFlashGuard COMMAND FotosynthGuardTests)
 
+add_executable(FotosynthSpectrumTests EXCLUDE_FROM_ALL Tests/SpectrumTests.cpp Source/Analysis/Spectrum.cpp)
+add_test(NAME FotosynthSpectrum COMMAND FotosynthSpectrumTests)
+
 find_package(Threads REQUIRED)
 add_executable(FotosynthTapTests EXCLUDE_FROM_ALL Tests/AudioTapTests.cpp)
 target_link_libraries(FotosynthTapTests PRIVATE Threads::Threads)
@@ -93,9 +97,9 @@ add_test(NAME FotosynthAudioTap COMMAND FotosynthTapTests)
 
 if(APPLE)
     # Compiles the Metal shaders and builds every pipeline on this Mac's GPU.
-    add_executable(FotosynthShaderCheck EXCLUDE_FROM_ALL Tests/ShaderCheck.mm)
+    add_executable(FotosynthShaderCheck EXCLUDE_FROM_ALL Tests/ShaderCheck.mm Source/Render/Renderer.mm)
     set_source_files_properties(Tests/ShaderCheck.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(FotosynthShaderCheck PRIVATE "-framework Metal" "-framework Foundation")
+    target_link_libraries(FotosynthShaderCheck PRIVATE "-framework Metal" "-framework Foundation" "-framework QuartzCore")
     add_test(NAME FotosynthShaders COMMAND FotosynthShaderCheck)
     set_tests_properties(FotosynthShaders PROPERTIES SKIP_RETURN_CODE 77)
 

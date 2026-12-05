@@ -8,6 +8,7 @@
 #include <atomic>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Analysis/Analyzer.h"
+#include "Analysis/Spectrum.h"
 #include "Presets/PresetManager.h"
 #include "Recording/AudioTap.h"
 #include "Recording/RecordingSettings.h"
@@ -95,7 +96,7 @@ namespace fotosynth
         std::atomic<bool> showSettings { false };
 
         /// Everything the picture needs for one frame. Message thread.
-        FrameInputs currentFrameInputs() const;
+        FrameInputs currentFrameInputs();
 
        #if JUCE_MAC
         /// The picture and its windows, made on first use. It outlives the
@@ -109,6 +110,14 @@ namespace fotosynth
 
         Analyzer analyzer;
         AudioTap audioTap; ///< carries audio to the recorder
+        ScopeBuffer scopeBuffer; ///< the newest audio, for scenes that draw it
+
+        // Message thread: the spectrum, worked out only while a scene shows it.
+        void fillAudioData(FrameInputs&);
+        SpectrumAnalyzer spectrum;
+        std::vector<float> scopeLeft, scopeRight, scopeMono;
+        double spectrumRate = 0.0;
+        double lastSpectrumTime = 0.0;
 
         std::atomic<float>* lookValues[11] = {};
 

@@ -16,6 +16,8 @@ symmetry, trails and bloom pipeline in eight palettes:
 - **Monolith** - a folded crystal structure the camera circles; accents regrow it
 - **Conduit** - an endless tunnel of lit rings; kicks send light down it
 - **Resonance** - sand gathering on a vibrating plate; accents change the figure
+- **Spectra** - the sound itself: a spectrum with peak hold, and the waveform
+- **Murmuration** - a swarm of 200,000 points that gathers into shapes; accents change the shape
 
 Presets: ten built-in looks, plus your own, saved as small files in
 `~/Library/Application Support/Fotosynth/Presets`.
@@ -59,6 +61,7 @@ only targets this Mac's processor.
 - `Source/PluginProcessor.*` - audio side: publishes a lock-free snapshot for the picture
 - `Source/PluginEditor.*` - the window: hosts the Metal view and the status line
 - `Source/Analysis/Analyzer.*` - band envelopes and kick detection; plain C++, tested in `Tests/`
+- `Source/Analysis/Spectrum.*` - the spectrum and recent waveform, for scenes that draw the sound
 - `Source/Presets/PresetManager.*` - built-in and user presets
 - `Source/Render/FlashGuard.h` - limits how often the picture can flash; tested in `Tests/`
 - `Source/Recording/Recorder.*` - writes the MP4; `AudioTap.h` carries audio to it without locks;

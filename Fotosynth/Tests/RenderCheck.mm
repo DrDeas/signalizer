@@ -89,6 +89,17 @@ int main(int argc, const char* argv[])
                 inputs.mid = 0.45f + 0.3f * std::sin(t * 0.7f);
                 inputs.high = (beat > 0.5f && beat < 0.56f) ? 0.8f : 0.1f;
                 inputs.level = 0.5f;
+
+                // A made-up spectrum and waveform for the scenes that draw them.
+                for (int i = 0; i < fotosynth::FrameInputs::audioDataPoints; ++i)
+                {
+                    const float x = (float) i / 255.0f;
+                    inputs.spectrum[i] = std::fmin(1.0f, 0.75f * std::exp(-x * 9.0f) * (0.4f + 0.6f * inputs.bass) + 0.3f * (1.0f - x)
+                                                         + 0.3f * std::exp(-std::pow((x - 0.45f) / 0.18f, 2.0f)));
+                    inputs.spectrumPeaks[i] = std::fmin(1.0f, inputs.spectrum[i] + 0.06f);
+                    inputs.waveformLeft[i] = 0.5f * std::sin(x * 14.0f + t * 20.0f) + 0.2f * std::sin(x * 61.0f + t * 31.0f);
+                    inputs.waveformRight[i] = inputs.waveformLeft[i];
+                }
                 return inputs;
             }];
 

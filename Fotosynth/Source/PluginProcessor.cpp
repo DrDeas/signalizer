@@ -7,6 +7,7 @@
 #include "PluginEditor.h"
 #include "Parameters.h"
 #include "Render/Frames.h"
+#include "Render/Scenes.h"
 
 namespace fotosynth
 {
@@ -25,7 +26,7 @@ namespace fotosynth
             lookValues[i] = parameters.getRawParameterValue(ids[i]);
     }
 
-    FrameInputs FotosynthProcessor::currentFrameInputs() const
+    FrameInputs FotosynthProcessor::currentFrameInputs()
     {
         const auto relaxed = std::memory_order_relaxed;
         FrameInputs inputs;
@@ -50,7 +51,56 @@ namespace fotosynth
         const int shape = juce::jlimit(0, numFrameShapes - 1, juce::roundToInt(lookValues[10]->load(relaxed)));
         const float aspect = frameShapes[shape].aspect;
         inputs.aspect = aspect < 0.0f ? juce::jlimit(minCustomAspect, maxCustomAspect, customAspect.load(relaxed)) : aspect;
+
+        if (scenes[juce::jlimit(0, numScenes - 1, inputs.scene)].usesAudioData)
+            fillAudioData(inputs);
         return inputs;
+    }
+
+    void FotosynthProcessor::fillAudioData(FrameInputs& inputs)
+    {
+        const int window = SpectrumAnalyzer::fftSize;
+        const int points = FrameInputs::audioDataPoints;
+        scopeLeft.resize((size_t) window);
+        scopeRight.resize((size_t) window);
+        scopeMono.resize((size_t) window);
+        scopeBuffer.copyLatest(scopeLeft.data(), scopeRight.data(), window);
+        for (int i = 0; i < window; ++i)
+            scopeMono[(size_t) i] = 0.5f * (scopeLeft[(size_t) i] + scopeRight[(size_t) i]);
+
+        const double rate = snapshot.sampleRate.load();
+        if (std::abs(rate - spectrumRate) > 0.5)
+        {
+            spectrumRate = rate;
+            spectrum.prepare(rate);
+        }
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const float dt = lastSpectrumTime > 0.0 ? (float) juce::jlimit(0.0, 0.25, now - lastSpectrumTime) : 1.0f / 60.0f;
+        lastSpectrumTime = now;
+        spectrum.process(scopeMono.data(), dt);
+
+        static_assert(SpectrumAnalyzer::numBands == FrameInputs::audioDataPoints, "one spectrum band per point");
+        std::copy(spectrum.bands(), spectrum.bands() + points, inputs.spectrum);
+        std::copy(spectrum.peaks(), spectrum.peaks() + points, inputs.spectrumPeaks);
+
+        // The waveform: the newest stretch, four samples to a point, starting
+        // where the sound rises through zero so that a steady tone stands still.
+        const int span = points * 4;
+        int start = window - span;
+        for (int i = window - span; i > window - 2 * span; --i)
+        {
+            if (scopeMono[(size_t) i - 1] <= 0.0f && scopeMono[(size_t) i] > 0.0f)
+            {
+                start = i;
+                break;
+            }
+        }
+        start = juce::jlimit(0, window - span, start);
+        for (int i = 0; i < points; ++i)
+        {
+            inputs.waveformLeft[i] = juce::jlimit(-1.0f, 1.0f, scopeLeft[(size_t) (start + i * 4)]);
+            inputs.waveformRight[i] = juce::jlimit(-1.0f, 1.0f, scopeRight[(size_t) (start + i * 4)]);
+        }
     }
 
    #if JUCE_MAC
@@ -95,6 +145,10 @@ namespace fotosynth
         if (numChannels > 0 && numSamples > 0)
         {
             analyzer.process(buffer.getReadPointer(0),
+                             numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
+                             numSamples);
+
+            scopeBuffer.push(buffer.getReadPointer(0),
                              numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                              numSamples);
 

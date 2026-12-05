@@ -8,8 +8,8 @@
     subset of Metal Shading Language that Tools/preview converts to GLSL
     mechanically, so the look can be checked in a browser on any machine.
     Keep it to: float/float2/float3/float4, plain functions marked `static`,
-    `texture2d<float> name` parameters each followed by the shared `sampler s`,
-    and `name.sample(s, uv)`.
+    `texture2d<float> name` parameters each followed by a `sampler` parameter
+    (and passed on as `name, s`), and `name.sample(s, uv)`.
 */
 
 #pragma once
@@ -358,6 +358,180 @@ static float4 sceneResonance(float2 uv, Uniforms u)
     return float4(colour, 1.0);
 }
 
+// ---- Scene: Spectra. The sound itself: its spectrum and its waveform. ----
+//
+// `data` is a 256 x 4 texture: row 0 is the spectrum on a logarithmic
+// frequency scale (0 is silence, 1 full scale), row 1 its peak-hold trace,
+// rows 2 and 3 the left and right waveform (-1 to 1).
+
+static float dataRow(texture2d<float> data, sampler s, float x, float row)
+{
+    return data.sample(s, float2(clamp(x, 0.002, 0.998), (row + 0.5) / 4.0)).r;
+}
+
+static float4 sceneSpectra(float2 uv, Uniforms u, texture2d<float> data, sampler s)
+{
+    float x = uv.x;
+    float3 colour = u.palette[0].rgb;
+
+    // Faint level lines behind everything.
+    float base = 0.90;
+    float tall = 0.52;
+    float above = base - uv.y;
+    float rule = 1.0 - smoothstep(0.0, 0.004, abs(fract(above / tall * 4.0 + 0.5) - 0.5) * tall / 4.0);
+    colour += u.palette[1].rgb * 0.35 * rule * step(0.0, above) * step(above, tall);
+
+    // The spectrum. Chaos turns the smooth curve into bars, fewer as it rises.
+    float columns = mix(256.0, 20.0, smoothstep(0.15, 1.0, u.chaos));
+    float cell = x * columns;
+    float xq = u.chaos > 0.15 ? (floor(cell) + 0.5) / columns : x;
+    float gap = u.chaos > 0.15 ? smoothstep(0.0, 0.10, fract(cell)) * smoothstep(1.0, 0.90, fract(cell)) : 1.0;
+
+    float level = dataRow(data, s, xq, 0.0);
+    float held = dataRow(data, s, xq, 1.0);
+    float height = level * tall;
+
+    float inside = step(0.0, above) * smoothstep(height, height - 0.004, above) * gap;
+    float3 tint = ramp(u, 0.30 + 0.62 * x);
+    colour += tint * inside * (0.30 + 0.70 * clamp(above / max(height, 0.001), 0.0, 1.0));
+
+    // A bright edge along the top of the spectrum, and the peak trace above it.
+    float3 glow = u.palette[4].rgb;
+    colour += glow * exp(-abs(above - height) * 260.0) * gap * (0.45 + 1.3 * u.kick * u.react) * step(0.004, height);
+    colour += u.palette[3].rgb * exp(-abs(above - held * tall) * 420.0) * gap * 0.9 * step(0.004, held);
+
+    // A dim reflection below the baseline.
+    float below = -above;
+    colour += tint * 0.16 * step(0.0, below) * smoothstep(height * 0.35, 0.0, below) * gap;
+
+    // The waveform, drawn as a line across the upper part. Where it is
+    // steep the line is given the thickness it needs to stay unbroken.
+    float centre = 0.20;
+    float swing = 0.15 * (0.6 + 0.8 * u.react);
+    float here = dataRow(data, s, x, 2.0);
+    float beside = dataRow(data, s, x + 1.5 / u.resolution.x, 2.0);
+    float y = centre - here * swing;
+    float steep = abs(beside - here) * swing;
+    float off = abs(uv.y - y);
+    colour += u.palette[3].rgb * smoothstep(0.0035 + steep, 0.0, off);
+    colour += glow * exp(-off * 70.0) * (0.25 + 0.5 * u.high * u.react);
+
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Murmuration. A swarm of points that gathers into shapes. -----
+//
+// Unlike the other scenes this one is drawn as points, each placed by
+// these functions from nothing but its number, so there is no state to
+// keep: the same moment always draws the same swarm.
+
+static float hash11(float n)
+{
+    return fract(sin(n * 12.9898) * 43758.5453);
+}
+
+static float3 murmurationShape(float shape, float id, float t, float h1, float h2, float h3)
+{
+    float tau = 6.28318530718;
+    if (shape < 0.5)
+    {
+        // A sphere, evenly covered.
+        float z = 1.0 - 2.0 * t;
+        float r = sqrt(max(0.0, 1.0 - z * z));
+        float a = id * 2.39996323;
+        return float3(r * cos(a), z, r * sin(a)) * 0.95;
+    }
+    if (shape < 1.5)
+    {
+        // A ring.
+        float a = tau * h1;
+        float b = tau * h2;
+        float r = 0.80 + 0.26 * cos(b);
+        return float3(r * cos(a), 0.26 * sin(b), r * sin(a));
+    }
+    if (shape < 2.5)
+    {
+        // Two strands wound round each other.
+        float along = t * 2.0 - 1.0;
+        float a = along * 8.0 + step(0.5, h1) * 3.14159265;
+        float r = 0.42 + 0.06 * h2;
+        return float3(r * cos(a), along * 1.15, r * sin(a));
+    }
+    if (shape < 3.5)
+    {
+        // A three-armed spiral disc.
+        float r = pow(h1, 0.6) * 1.15;
+        float a = floor(h2 * 3.0) * 2.0943951 + r * 4.5 + (h3 - 0.5) * 0.55;
+        return float3(r * cos(a), (hash11(id * 3.7) - 0.5) * 0.14 * (1.3 - r), r * sin(a));
+    }
+    // A rippling sheet.
+    float gx = h1 * 2.0 - 1.0;
+    float gz = h2 * 2.0 - 1.0;
+    return float3(gx * 1.25, 0.16 * sin(gx * 5.0) + 0.16 * cos(gz * 4.0), gz * 1.25);
+}
+
+// Where point number `id` is: xy in clip space, z its brightness from depth, w its size in pixels.
+static float4 murmurationPosition(float id, Uniforms u)
+{
+    float count = 200000.0;
+    float t = id / count;
+    float h1 = hash11(id * 0.731 + 1.3);
+    float h2 = hash11(id * 1.618 + 7.7);
+    float h3 = hash11(id * 2.399 + 3.1);
+
+    // Each accent sends the swarm on to its next shape.
+    float index = floor(u.morph);
+    float blend = smoothstep(0.0, 1.0, fract(u.morph));
+    float3 from = murmurationShape(wrap(index, 5.0), id, t, h1, h2, h3);
+    float3 to = murmurationShape(wrap(index + 1.0, 5.0), id, t, h1, h2, h3);
+    float3 p = mix(from, to, blend);
+
+    // On the way between shapes the points swirl, each by its own amount.
+    p.xz = rotate2(p.xz, sin(blend * 3.14159265) * (h3 - 0.5) * 2.5);
+
+    // The bass makes the swarm breathe; a kick throws it outwards.
+    p *= 1.0 + 0.12 * u.bass * u.react + 0.35 * u.kick * u.react * h3;
+
+    // Chaos loosens the points from their places.
+    float n = u.flow * 0.6 + id * 0.01;
+    float loose = 0.012 + 0.16 * u.chaos * u.chaos;
+    p += float3(sin(n * 1.3 + h1 * 40.0), sin(n * 1.7 + h2 * 40.0), sin(n * 1.1 + h3 * 40.0)) * loose;
+
+    // The whole swarm turns slowly, tilted toward the viewer.
+    p.xz = rotate2(p.xz, u.flow * 0.15);
+    p.yz = rotate2(p.yz, 0.40 + 0.15 * sin(u.flow * 0.07));
+
+    float depth = p.z + 2.7;
+    float focal = 1.9 / depth;
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float size = (1.1 + 2.0 * h3 * h3) * focal * u.resolution.y / 1080.0 * (1.0 + 0.5 * u.kick * u.react);
+
+    // A point cannot be drawn smaller than one pixel. Where it should be,
+    // it is dimmed instead, so the swarm is as bright in a small picture as
+    // in a large one.
+    float shown = max(size, 1.0);
+    float light = clamp(2.2 - depth * 0.60, 0.15, 1.5) * (size * size) / (shown * shown);
+    return float4(p.x * focal / aspect, p.y * focal, light, shown);
+}
+
+static float3 murmurationColour(float id, Uniforms u)
+{
+    float h2 = hash11(id * 1.618 + 7.7);
+    float3 c = ramp(u, 0.32 + 0.64 * h2) * (0.55 + 0.75 * u.heat);
+
+    // The highs set single points sparkling.
+    float spark = step(0.988, hash11(id * 0.37 + floor(u.time * 10.0) * 1.7));
+    c += u.palette[4].rgb * spark * u.high * u.react * 6.0;
+    return c;
+}
+
+// One point: a soft round dot.
+static float4 murmurationSprite(float2 coord, float3 colour)
+{
+    float d = clamp(1.0 - length(coord - 0.5) * 2.0, 0.0, 1.0);
+    return float4(colour * d * d, 1.0);
+}
+
 // ---- Frame: symmetry and trails. --------------------------------------
 
 static float2 foldSymmetry(float2 uv, float symmetry, float aspect)
@@ -464,6 +638,34 @@ fragment float4 fs_scene_conduit(VertexOut in [[stage_in]], constant Uniforms& u
 fragment float4 fs_scene_resonance(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
 {
     return sceneResonance(in.uv, u);
+}
+
+fragment float4 fs_scene_spectra(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
+                                 texture2d<float> data [[texture(0)]], sampler s [[sampler(0)]])
+{
+    return sceneSpectra(in.uv, u, data, s);
+}
+
+struct PointOut
+{
+    float4 position [[position]];
+    float size [[point_size]];
+    float3 colour;
+};
+
+vertex PointOut vs_scene_murmuration(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = murmurationPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = murmurationColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_murmuration(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return murmurationSprite(coord, in.colour);
 }
 
 fragment float4 fs_frame(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],

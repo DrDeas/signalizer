@@ -5,6 +5,7 @@
 <script>
 const SHADERS = /*SHADERS*/;
 const PALETTES = /*PALETTES*/;
+const SCENES = /*SCENES*/;
 const q = new URLSearchParams(location.search);
 const num = (k, d) => q.has(k) ? parseFloat(q.get(k)) : d;
 const W = num('w', 960), H = num('h', 540), FRAMES = num('frames', 300);
@@ -22,9 +23,9 @@ const VS = `#version 300 es
 out vec2 vUv;
 void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
 
-function program(fs) {
+function program(fs, vs) {
   const p = gl.createProgram();
-  for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]]) {
+  for (const [type, src] of [[gl.VERTEX_SHADER, vs || VS], [gl.FRAGMENT_SHADER, fs]]) {
     const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { window.previewError = gl.getShaderInfoLog(s); throw new Error(window.previewError); }
     gl.attachShader(p, s);
@@ -33,7 +34,38 @@ function program(fs) {
   if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { window.previewError = gl.getProgramInfoLog(p); throw new Error(window.previewError); }
   return p;
 }
-const progs = {}; for (const k in SHADERS) progs[k] = program(SHADERS[k]);
+const SCENE = SCENES[Math.round(P.scene) % SCENES.length];
+const progs = {};
+for (const k in SHADERS) {
+  if (k.startsWith('scene') && k !== 'scene' + Math.round(P.scene)) continue; // only the scene being shown
+  progs[k] = program(SHADERS[k], k.startsWith('scene') ? SCENE.vertex : null);
+}
+
+// The spectrum and waveform texture: 256 x 4, one float per texel.
+const dataTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, dataTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+const audioData = new Float32Array(256 * 4), peaks = new Float32Array(256);
+function updateAudioData(t, kick, bass, mid, high, dt) {
+  for (let i = 0; i < 256; ++i) {
+    const x = i / 255;
+    // A made-up spectrum: strong bass that jumps on the kick, a mid hump, falling treble.
+    let v = 0.75 * Math.exp(-x * 9) * (0.4 + 0.6 * bass) + 0.5 * mid * Math.exp(-Math.pow((x - 0.45) / 0.18, 2))
+          + 0.35 * high * Math.exp(-Math.pow((x - 0.8) / 0.12, 2)) + 0.3 * (1 - x);
+    v *= 0.75 + 0.25 * Math.sin(i * 1.7 + t * 9) * Math.sin(i * 0.31 + t * 3);
+    v = Math.min(1, Math.max(0, v));
+    audioData[i] = Math.max(v, audioData[i] - 0.9 * dt);
+    peaks[i] = Math.max(audioData[i], peaks[i] - 0.1 * dt);
+    audioData[256 + i] = peaks[i];
+    const w = 0.55 * bass * Math.sin(x * 14 + t * 20) + 0.25 * Math.sin(x * 61 + t * 31) * mid + 0.12 * Math.sin(x * 230 + t * 70) * high;
+    audioData[512 + i] = w; audioData[768 + i] = w;
+  }
+  gl.bindTexture(gl.TEXTURE_2D, dataTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, 256, 4, 0, gl.RED, gl.FLOAT, audioData);
+}
 
 function target(w, h) {
   const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -87,7 +119,22 @@ for (let i = 0; i < FRAMES; ++i) {
   const U = { time: t, flow, bass, mid, high, kick, morph, accent, level: 0.5, react: P.react, chaos: P.chaos, heat: P.heat,
               brightness: P.brightness, symmetry: P.symmetry, vignette: P.vignette,
               trails: P.trails <= 0.001 ? 0 : Math.exp(-dt / tau) };
-  run('scene' + Math.round(P.scene), scene, null, null, U);
+  if (SCENE.data) updateAudioData(t, kick, bass, mid, high, dt);
+  if (SCENE.points > 0) {
+    // A scene drawn as points: clear to the background, then add every point's light.
+    const p = progs['scene' + Math.round(P.scene)]; gl.useProgram(p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, scene.fbo); gl.viewport(0, 0, W, H);
+    gl.clearColor(pal[0][0], pal[0][1], pal[0][2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    const f = (n, v) => gl.uniform1f(gl.getUniformLocation(p, 'u.' + n), v);
+    gl.uniform2f(gl.getUniformLocation(p, 'u.resolution'), W, H);
+    for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','level','morph','accent']) f(n, U[n]);
+    pal.forEach((c, i) => gl.uniform4fv(gl.getUniformLocation(p, `u.palette[${i}]`), c));
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.drawArrays(gl.POINTS, 0, Math.round(num('points', SCENE.points)));
+    gl.disable(gl.BLEND);
+  } else {
+    run('scene' + Math.round(P.scene), scene, SCENE.data ? { tex: dataTex } : null, null, U);
+  }
   run('frame', accumB, scene, accumA, U); [accumA, accumB] = [accumB, accumA];
   run('bright', bloomA, accumA, null, U);
   run('blur', bloomB, bloomA, null, { ...U, stepX: 1 / BW, stepY: 0 });
