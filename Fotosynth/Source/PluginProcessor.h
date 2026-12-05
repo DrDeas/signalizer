@@ -9,6 +9,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Analysis/Analyzer.h"
 #include "Presets/PresetManager.h"
+#include "Recording/AudioTap.h"
 #include "Render/FrameInputs.h"
 
 #if JUCE_MAC
@@ -76,7 +77,7 @@ namespace fotosynth
 
         /// Editor size, kept here so it survives closing the window and is
         /// saved with the session.
-        std::atomic<int> editorWidth { 960 }, editorHeight { 656 };
+        std::atomic<int> editorWidth { 1040 }, editorHeight { 656 };
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 
@@ -97,6 +98,7 @@ namespace fotosynth
         void readHostTimeline();
 
         Analyzer analyzer;
+        AudioTap audioTap; ///< carries audio to the recorder
 
         std::atomic<float>* lookValues[11] = {};
 

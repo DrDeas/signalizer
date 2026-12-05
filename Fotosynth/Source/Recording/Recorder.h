@@ -1,0 +1,47 @@
+/*
+    Fotosynth - a music-reactive visualizer plugin.
+    Copyright (C) 2026 Eldrin. Licensed under GPLv3 or later.
+
+    Records the picture and the audio to an MP4 file (H.264 video, AAC audio).
+    Objective-C++; include only from .mm files. Main thread only.
+
+    The recorder is handed each finished frame and the time it was drawn. It
+    writes video on a fixed frame grid and takes audio from an AudioTap,
+    filling any stretch where the host sent no audio with silence, so sound
+    and picture stay in step for the whole take.
+*/
+
+#pragma once
+
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+
+#import "../Render/Renderer.h"
+#include "AudioTap.h"
+
+@interface FSRecorder : NSObject
+
+/// `tap` may be null, in which case the file has a silent audio track.
+- (instancetype)initWithDevice:(id<MTLDevice>)device tap:(fotosynth::AudioTap*)tap;
+
+/// Starts a take. Width and height must be even. `hostTime` is the time of the take's first moment.
+- (BOOL)startWithURL:(NSURL*)url
+               width:(NSUInteger)width
+              height:(NSUInteger)height
+     framesPerSecond:(int)framesPerSecond
+            hostTime:(CFTimeInterval)hostTime
+               error:(NSString**)error;
+
+/// Call after the renderer has drawn a frame, with the time it was drawn.
+- (void)captureFromRenderer:(FSRenderer*)renderer hostTime:(CFTimeInterval)hostTime;
+
+/// Ends the take. The completion runs on the main thread when the file is closed.
+- (void)stopAtHostTime:(CFTimeInterval)hostTime completion:(void (^)(NSURL* url, NSString* error))completion;
+
+@property (nonatomic, readonly) BOOL recording;
+@property (nonatomic, readonly) double seconds;       ///< length of the take so far
+@property (nonatomic, readonly) NSUInteger framesWritten;
+@property (nonatomic, readonly) NSUInteger framesDropped;
+@property (nonatomic, readonly) NSString* failure;    ///< set if the writer failed mid-take
+
+@end

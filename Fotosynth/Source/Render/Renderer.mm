@@ -276,7 +276,9 @@ namespace
     if (_source)
         inputs = _source();
 
-    const CGSize size = [FSRenderer renderSizeForDisplaySize:CGSizeMake((CGFloat) width, (CGFloat) height)
+    const CGSize size = _fixedSize.width >= 16.0 && _fixedSize.height >= 16.0
+                      ? _fixedSize
+                      : [FSRenderer renderSizeForDisplaySize:CGSizeMake((CGFloat) width, (CGFloat) height)
                                                       aspect:inputs.aspect];
     [self prepareTexturesWidth:(NSUInteger) size.width height:(NSUInteger) size.height];
     dt = std::min(0.1f, std::max(0.0f, dt));

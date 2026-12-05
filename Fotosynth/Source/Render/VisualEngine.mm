@@ -9,9 +9,14 @@
 #import <MetalKit/MetalKit.h>
 
 #import "Renderer.h"
+#import "../Recording/Recorder.h"
 #include "VisualEngine.h"
 
 #include <algorithm>
+#include <cmath>
+
+#include <pwd.h>
+#include <unistd.h>
 
 /// The output window. Borderless windows refuse keyboard focus unless told
 /// otherwise, and this one is borderless while it fills the screen.
@@ -62,6 +67,11 @@
 - (BOOL)outputWindowVisible;
 - (BOOL)fillingScreen;
 - (void)toggleFillScreen;
+- (void)setAudioTap:(fotosynth::AudioTap*)tap;
+- (BOOL)startRecording:(NSString**)error;
+- (void)stopRecording;
+- (fotosynth::RecordingStatus)recordingStatus;
+- (void)revealLastRecording;
 - (void)shutDown;
 @end
 
@@ -76,6 +86,13 @@
     NSString* _outputTitle;
     CFTimeInterval _lastRender;
     CFTimeInterval _lastResize;
+    CFTimeInterval _lastViewDraw;
+
+    fotosynth::AudioTap* _tap;
+    FSRecorder* _recorder;
+    NSTimer* _recordingTimer;
+    NSURL* _lastRecording;
+    NSString* _recordingMessage;
 }
 
 - (instancetype)initWithRenderer:(FSRenderer*)renderer
@@ -220,6 +237,159 @@
     return _views.lastObject;
 }
 
+/// Advances the picture by one frame, unless that was done a moment ago.
+/// Several views may be showing, each with its own 60 Hz clock, and while
+/// recording a timer calls this too: the picture advances once per frame,
+/// for whichever asks first.
+- (void)advanceIfDue:(CFTimeInterval)now hintSize:(CGSize)hint
+{
+    if (_lastRender != 0.0 && now - _lastRender < 1.0 / 120.0)
+        return;
+
+    MTKView* primary = [self primaryView];
+    CGSize displaySize = primary != nil ? primary.drawableSize : hint;
+    if (displaySize.width < 1.0 || displaySize.height < 1.0)
+        displaySize = CGSizeMake(1280, 720);
+
+    const float dt = _lastRender == 0.0 ? 1.0f / 60.0f : (float) (now - _lastRender);
+    [_renderer renderFrameWithDelta:dt
+                       displayWidth:(NSUInteger) displaySize.width
+                      displayHeight:(NSUInteger) displaySize.height];
+    [_renderer noteFramePresented:now];
+    _lastRender = now;
+
+    if (_recorder != nil && _recorder.recording)
+        [_recorder captureFromRenderer:_renderer hostTime:now];
+}
+
+// ---- Recording ------------------------------------------------------------
+
+- (void)setAudioTap:(fotosynth::AudioTap*)tap
+{
+    _tap = tap;
+}
+
+/// ~/Movies/Fotosynth in the user's real home folder, or a temporary folder if that cannot be written.
+- (NSURL*)recordingsFolder
+{
+    NSString* home = NSHomeDirectory();
+    if (const struct passwd* entry = getpwuid(getuid()))
+        if (entry->pw_dir != nullptr)
+            home = [NSString stringWithUTF8String:entry->pw_dir];
+
+    NSFileManager* files = [NSFileManager defaultManager];
+    NSString* folder = [[home stringByAppendingPathComponent:@"Movies"] stringByAppendingPathComponent:@"Fotosynth"];
+    if ([files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil]
+        && [files isWritableFileAtPath:folder])
+        return [NSURL fileURLWithPath:folder isDirectory:YES];
+
+    folder = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Fotosynth"];
+    [files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    return [NSURL fileURLWithPath:folder isDirectory:YES];
+}
+
+- (BOOL)startRecording:(NSString**)error
+{
+    if (_recorder != nil && _recorder.recording)
+        return YES;
+
+    // The take keeps the picture's current shape, 1920 pixels on its longer
+    // side, with even dimensions as the encoder requires.
+    const fotosynth::RenderStats stats = [_renderer stats];
+    double aspect = stats.pixelHeight > 0 ? (double) stats.pixelWidth / (double) stats.pixelHeight : 16.0 / 9.0;
+    aspect = std::min(5.0, std::max(0.2, aspect));
+    double width = aspect >= 1.0 ? 1920.0 : 1920.0 * aspect;
+    double height = aspect >= 1.0 ? 1920.0 / aspect : 1920.0;
+    const NSUInteger evenWidth = (NSUInteger) (std::round(width / 2.0) * 2.0);
+    const NSUInteger evenHeight = (NSUInteger) (std::round(height / 2.0) * 2.0);
+
+    NSDateFormatter* formatter = [NSDateFormatter new];
+    formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+    formatter.dateFormat = @"yyyy-MM-dd 'at' HH.mm.ss";
+    NSString* name = [NSString stringWithFormat:@"Fotosynth %@.mp4", [formatter stringFromDate:[NSDate date]]];
+    NSURL* url = [[self recordingsFolder] URLByAppendingPathComponent:name];
+
+    if (_recorder == nil)
+        _recorder = [[FSRecorder alloc] initWithDevice:_renderer.device tap:_tap];
+
+    const CFTimeInterval now = CACurrentMediaTime();
+    NSString* startError = nil;
+    if (! [_recorder startWithURL:url width:evenWidth height:evenHeight framesPerSecond:60 hostTime:now error:&startError])
+    {
+        _recordingMessage = [NSString stringWithFormat:@"Could not record: %@", startError];
+        if (error != nullptr)
+            *error = startError;
+        return NO;
+    }
+
+    _renderer.fixedSize = CGSizeMake((CGFloat) evenWidth, (CGFloat) evenHeight);
+    _recordingMessage = nil;
+
+    // Keeps the picture, and so the take, running when no window is showing it.
+    __weak FSDisplays* weakSelf = self;
+    _recordingTimer = [NSTimer timerWithTimeInterval:1.0 / 60.0 repeats:YES block:^(NSTimer*) { [weakSelf recordingTick]; }];
+    [[NSRunLoop mainRunLoop] addTimer:_recordingTimer forMode:NSRunLoopCommonModes];
+    return YES;
+}
+
+- (void)recordingTick
+{
+    const CFTimeInterval now = CACurrentMediaTime();
+    if (_recorder != nil && ! _recorder.recording && _recorder.failure != nil)
+    {
+        // The writer failed mid-take: close what there is and say why.
+        [self stopRecording];
+        return;
+    }
+    if (now - _lastViewDraw > 0.05)
+        [self advanceIfDue:now hintSize:CGSizeMake(1280, 720)];
+}
+
+- (void)stopRecording
+{
+    [_recordingTimer invalidate];
+    _recordingTimer = nil;
+    _renderer.fixedSize = CGSizeZero;
+    if (_recorder == nil)
+        return;
+
+    const NSUInteger dropped = _recorder.framesDropped;
+    __weak FSDisplays* weakSelf = self;
+    [_recorder stopAtHostTime:CACurrentMediaTime() completion:^(NSURL* url, NSString* error) {
+        FSDisplays* strongSelf = weakSelf;
+        if (strongSelf == nil)
+            return;
+        if (url != nil)
+        {
+            strongSelf->_lastRecording = url;
+            NSString* where = [url.path.stringByDeletingLastPathComponent.stringByAbbreviatingWithTildeInPath copy];
+            strongSelf->_recordingMessage = dropped > 0
+                ? [NSString stringWithFormat:@"Saved to %@ (%lu frames were dropped)", where, (unsigned long) dropped]
+                : [NSString stringWithFormat:@"Saved to %@", where];
+        }
+        else
+        {
+            strongSelf->_recordingMessage = [NSString stringWithFormat:@"Recording failed: %@", error];
+        }
+    }];
+}
+
+- (fotosynth::RecordingStatus)recordingStatus
+{
+    fotosynth::RecordingStatus status;
+    status.recording = _recorder != nil && _recorder.recording;
+    status.seconds = _recorder != nil ? _recorder.seconds : 0.0;
+    status.message = _recordingMessage != nil ? _recordingMessage.UTF8String : "";
+    status.hasFile = _lastRecording != nil;
+    return status;
+}
+
+- (void)revealLastRecording
+{
+    if (_lastRecording != nil)
+        [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ _lastRecording ]];
+}
+
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size
 {
     (void) view;
@@ -235,22 +405,8 @@
         return;
 
     const CFTimeInterval now = CACurrentMediaTime();
-
-    // Several views may be showing; each has its own 60 Hz clock. Advance
-    // the picture once per frame, on whichever view asks first.
-    if (_lastRender == 0.0 || now - _lastRender >= 1.0 / 120.0)
-    {
-        MTKView* primary = [self primaryView];
-        CGSize displaySize = primary != nil ? primary.drawableSize : view.drawableSize;
-        if (displaySize.width < 1.0 || displaySize.height < 1.0)
-            displaySize = CGSizeMake(1280, 720);
-        const float dt = _lastRender == 0.0 ? 1.0f / 60.0f : (float) (now - _lastRender);
-        [_renderer renderFrameWithDelta:dt
-                           displayWidth:(NSUInteger) displaySize.width
-                          displayHeight:(NSUInteger) displaySize.height];
-        [_renderer noteFramePresented:now];
-        _lastRender = now;
-    }
+    _lastViewDraw = now;
+    [self advanceIfDue:now hintSize:view.drawableSize];
 
     id<MTLCommandBuffer> commandBuffer = [[_renderer commandQueue] commandBuffer];
     [_renderer encodeOutputOn:commandBuffer pass:pass targetSize:view.drawableSize];
@@ -278,6 +434,8 @@
 
 - (void)shutDown
 {
+    if (_recorder != nil && _recorder.recording)
+        [self stopRecording];
     for (MTKView* view in [_views copy])
         [self forgetView:view];
     if (_outputView != nil)
@@ -380,6 +538,43 @@ namespace fotosynth
     bool VisualEngine::isOutputWindowVisible() const
     {
         return impl->displays != nil && [impl->displays outputWindowVisible];
+    }
+
+    void VisualEngine::setAudioTap(AudioTap* tap)
+    {
+        if (impl->displays != nil)
+            [impl->displays setAudioTap:tap];
+    }
+
+    bool VisualEngine::startRecording(std::string& error)
+    {
+        if (impl->displays == nil)
+        {
+            error = "the renderer is not running";
+            return false;
+        }
+        NSString* message = nil;
+        if ([impl->displays startRecording:&message])
+            return true;
+        error = message != nil ? message.UTF8String : "unknown error";
+        return false;
+    }
+
+    void VisualEngine::stopRecording()
+    {
+        if (impl->displays != nil)
+            [impl->displays stopRecording];
+    }
+
+    RecordingStatus VisualEngine::recordingStatus() const
+    {
+        return impl->displays != nil ? [impl->displays recordingStatus] : RecordingStatus {};
+    }
+
+    void VisualEngine::revealLastRecording()
+    {
+        if (impl->displays != nil)
+            [impl->displays revealLastRecording];
     }
 
     RenderStats VisualEngine::stats() const

@@ -9,7 +9,7 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 5 of the first release: presets, the flash guard, the output window and Randomize. Recording is next. Four so far, all drawn through the shared
+Step 5 of the first release: presets, the flash guard, the output window and Randomize.  Four so far, all drawn through the shared
 symmetry, trails and bloom pipeline in eight palettes:
 
 - **Drift** - folding, domain-warped smoke
@@ -27,6 +27,10 @@ viewers; it is not a guarantee, and it does not measure the picture on screen.
 Randomize picks a fresh scene, palette and settings; Back returns to the look
 before it. Output opens a separate window with the picture only, for a second
 screen, which keeps running when the plugin window is closed.
+
+Record writes the picture and the sound to an MP4 (H.264, AAC, 60 frames a
+second, 1920 pixels on the longer side) in `~/Movies/Fotosynth`. A take keeps
+running with the plugin window closed.
 
 Frame sets the picture's shape whatever window it is shown in: Window (fills
 it), 16:9, 9:16, 4:3, 1:1, 4:5, 2.39:1, or Custom with any width:height.
@@ -55,6 +59,7 @@ only targets this Mac's processor.
 - `Source/Analysis/Analyzer.*` - band envelopes and kick detection; plain C++, tested in `Tests/`
 - `Source/Presets/PresetManager.*` - built-in and user presets
 - `Source/Render/FlashGuard.h` - limits how often the picture can flash; tested in `Tests/`
+- `Source/Recording/Recorder.*` - writes the MP4; `AudioTap.h` carries audio to it without locks
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/Renderer.*` - the Metal renderer: owns the picture, tied to no window
 - `Source/Render/VisualEngine.*` - the renderer plus its views and the output window, behind a plain C++ interface

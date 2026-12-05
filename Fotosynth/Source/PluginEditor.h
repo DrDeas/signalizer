@@ -53,6 +53,18 @@ namespace fotosynth
             std::function<void()> onOutputClicked;
             std::function<bool()> isOutputShowing;
 
+            /// Set by the editor where recording is available.
+            struct Recording
+            {
+                bool active = false;
+                double seconds = 0.0;
+                juce::String message;
+                bool hasFile = false;
+            };
+            std::function<void()> onRecordClicked;
+            std::function<void()> onShowRecording;
+            std::function<Recording()> recordingState;
+
         private:
             struct Knob
             {
@@ -79,13 +91,14 @@ namespace fotosynth
 
             PresetManager& presets;
             std::atomic<float>& customAspect;
-            juce::AudioProcessorValueTreeState& state;
 
             juce::Label presetLabel, messageLabel;
             juce::ComboBox presetBox;
             juce::TextEditor nameEditor;
             juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
             juce::TextButton randomizeButton { "Randomize" }, backButton { "Back" }, outputButton { "Output" };
+            juce::TextButton recordButton { "Record" }, showButton { "Show" };
+            juce::String lastRecordingMessage;
             juce::ToggleButton flashGuardButton { "Flash guard" };
             std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
             juce::StringArray menuNames;

@@ -21,6 +21,16 @@
 
 namespace fotosynth
 {
+    class AudioTap;
+
+    struct RecordingStatus
+    {
+        bool recording = false;
+        double seconds = 0.0;   ///< length of the take so far
+        std::string message;    ///< where the last take was saved, or why recording failed
+        bool hasFile = false;   ///< a finished take exists and can be shown in the Finder
+    };
+
     class VisualEngine
     {
     public:
@@ -44,6 +54,14 @@ namespace fotosynth
         /// Double-click it, or press F, to fill the screen; Esc returns.
         void setOutputWindowVisible(bool shouldBeVisible, const std::string& title);
         bool isOutputWindowVisible() const;
+
+        /// Recording: an MP4 of the picture and the audio from `tap`, in
+        /// ~/Movies/Fotosynth. A take keeps running with every window closed.
+        void setAudioTap(AudioTap* tap);
+        bool startRecording(std::string& error);
+        void stopRecording();
+        RecordingStatus recordingStatus() const;
+        void revealLastRecording();
 
         RenderStats stats() const;
 

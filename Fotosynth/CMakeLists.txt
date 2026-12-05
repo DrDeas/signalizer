@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(Fotosynth VERSION 0.7.0 LANGUAGES C CXX)
+project(Fotosynth VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,12 +49,15 @@ target_sources(Fotosynth PRIVATE
     Source/Presets/PresetManager.cpp)
 
 if(APPLE)
-    target_sources(Fotosynth PRIVATE Source/Render/Renderer.mm Source/Render/VisualEngine.mm)
+    target_sources(Fotosynth PRIVATE
+        Source/Render/Renderer.mm Source/Render/VisualEngine.mm Source/Recording/Recorder.mm)
     # The Metal side is plain Objective-C++ with ARC; it includes no JUCE headers.
-    set_source_files_properties(Source/Render/Renderer.mm Source/Render/VisualEngine.mm
+    set_source_files_properties(
+        Source/Render/Renderer.mm Source/Render/VisualEngine.mm Source/Recording/Recorder.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Fotosynth PRIVATE
-        "-framework Metal" "-framework MetalKit" "-framework QuartzCore" "-framework AppKit")
+        "-framework Metal" "-framework MetalKit" "-framework QuartzCore" "-framework AppKit"
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 endif()
 
 target_compile_definitions(Fotosynth PUBLIC
@@ -83,6 +86,11 @@ add_test(NAME FotosynthAnalyzer COMMAND FotosynthTests)
 add_executable(FotosynthGuardTests EXCLUDE_FROM_ALL Tests/FlashGuardTests.cpp)
 add_test(NAME FotosynthFlashGuard COMMAND FotosynthGuardTests)
 
+find_package(Threads REQUIRED)
+add_executable(FotosynthTapTests EXCLUDE_FROM_ALL Tests/AudioTapTests.cpp)
+target_link_libraries(FotosynthTapTests PRIVATE Threads::Threads)
+add_test(NAME FotosynthAudioTap COMMAND FotosynthTapTests)
+
 if(APPLE)
     # Compiles the Metal shaders and builds every pipeline on this Mac's GPU.
     add_executable(FotosynthShaderCheck EXCLUDE_FROM_ALL Tests/ShaderCheck.mm)
@@ -99,4 +107,15 @@ if(APPLE)
         "-framework CoreGraphics" "-framework ImageIO")
     add_test(NAME FotosynthRender COMMAND FotosynthRenderCheck)
     set_tests_properties(FotosynthRender PROPERTIES SKIP_RETURN_CODE 77)
+
+    # Records a short take without a window, then opens and checks the file.
+    add_executable(FotosynthRecordCheck EXCLUDE_FROM_ALL
+        Tests/RecordCheck.mm Source/Render/Renderer.mm Source/Recording/Recorder.mm)
+    set_source_files_properties(Tests/RecordCheck.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(FotosynthRecordCheck PRIVATE
+        "-framework Metal" "-framework Foundation" "-framework QuartzCore"
+        "-framework CoreGraphics" "-framework ImageIO"
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+    add_test(NAME FotosynthRecord COMMAND FotosynthRecordCheck)
+    set_tests_properties(FotosynthRecord PROPERTIES SKIP_RETURN_CODE 77)
 endif()

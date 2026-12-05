@@ -61,6 +61,7 @@ namespace fotosynth
             engine = std::make_unique<VisualEngine>();
             // The engine is destroyed with this processor, before the values it reads.
             engine->setFrameSource([this] { return currentFrameInputs(); });
+            engine->setAudioTap(&audioTap);
         }
         return *engine;
     }
@@ -71,6 +72,7 @@ namespace fotosynth
         snapshot.sampleRate.store(sampleRate);
         snapshot.blockSize.store(samplesPerBlock);
         analyzer.prepare(sampleRate);
+        audioTap.setSampleRate(sampleRate);
     }
 
     bool FotosynthProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
@@ -95,6 +97,11 @@ namespace fotosynth
             analyzer.process(buffer.getReadPointer(0),
                              numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                              numSamples);
+
+            // Does nothing unless a recording is in progress.
+            audioTap.push(buffer.getReadPointer(0),
+                          numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
+                          numSamples);
 
             const auto& reading = analyzer.reading();
             const auto relaxed = std::memory_order_relaxed;
@@ -184,7 +191,7 @@ namespace fotosynth
             auto state = juce::ValueTree::fromXml(*xml);
             if (state.isValid() && state.hasType(parameters.state.getType()))
             {
-                editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 960)));
+                editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1040)));
                 editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 656)));
                 showAnalysis.store((bool) state.getProperty("showAnalysis", false));
                 showControls.store((bool) state.getProperty("showControls", true));

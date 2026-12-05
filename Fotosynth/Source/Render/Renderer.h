@@ -24,6 +24,10 @@
 
 @property (nonatomic, readonly) id<MTLDevice> device;
 
+/// When set (non-zero), the picture is drawn at exactly this size, whatever
+/// the display and the frame shape ask for. Used while recording.
+@property (nonatomic) CGSize fixedSize;
+
 /// Called once per frame for the current audio readings and control values.
 - (void)setSource:(std::function<fotosynth::FrameInputs()>)source;
 

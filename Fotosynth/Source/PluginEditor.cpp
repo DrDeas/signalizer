@@ -38,6 +38,31 @@ namespace fotosynth
                 e.setOutputWindowVisible(! e.isOutputWindowVisible(), "Fotosynth Output");
             };
             controls.isOutputShowing = [this] { return fotosynth.visualEngine().isOutputWindowVisible(); };
+
+            controls.onRecordClicked = [this]
+            {
+                auto& e = fotosynth.visualEngine();
+                if (e.recordingStatus().recording)
+                {
+                    e.stopRecording();
+                }
+                else
+                {
+                    std::string error;
+                    e.startRecording(error); // a failure shows through recordingStatus().message
+                }
+            };
+            controls.onShowRecording = [this] { fotosynth.visualEngine().revealLastRecording(); };
+            controls.recordingState = [this]
+            {
+                const auto status = fotosynth.visualEngine().recordingStatus();
+                ControlsStrip::Recording state;
+                state.active = status.recording;
+                state.seconds = status.seconds;
+                state.message = juce::String(status.message);
+                state.hasFile = status.hasFile;
+                return state;
+            };
         }
         else
         {
@@ -54,7 +79,7 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 900, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
+        const int minWidth = 1000, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
         int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
@@ -88,7 +113,7 @@ namespace fotosynth
     FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters,
                                                   PresetManager& presetManager,
                                                   std::atomic<float>& customAspectValue)
-        : presets(presetManager), customAspect(customAspectValue), state(parameters)
+        : presets(presetManager), customAspect(customAspectValue)
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
@@ -142,9 +167,24 @@ namespace fotosynth
                 onOutputClicked();
             refresh();
         };
+        recordButton.setTooltip("Records the picture and sound to an MP4 in Movies/Fotosynth. Keeps going if this window is closed.");
+        recordButton.onClick = [this]
+        {
+            if (onRecordClicked)
+                onRecordClicked();
+            refresh();
+        };
+        showButton.setTooltip("Shows the last recording in the Finder.");
+        showButton.onClick = [this]
+        {
+            if (onShowRecording)
+                onShowRecording();
+        };
         addAndMakeVisible(randomizeButton);
         addAndMakeVisible(backButton);
         addChildComponent(outputButton);
+        addChildComponent(recordButton);
+        addChildComponent(showButton);
 
         saveButton.onClick = [this] { nameEditor.isVisible() ? endNaming(true) : beginNaming(); };
         deleteButton.onClick = [this] { deleteClicked(); };
@@ -326,6 +366,37 @@ namespace fotosynth
         showCurrentPreset();
         outputButton.setVisible(onOutputClicked != nullptr);
         outputButton.setToggleState(isOutputShowing != nullptr && isOutputShowing(), juce::dontSendNotification);
+
+        recordButton.setVisible(onRecordClicked != nullptr);
+        if (recordingState)
+        {
+            const auto recording = recordingState();
+            if (recording.active)
+            {
+                const int total = (int) recording.seconds;
+                recordButton.setButtonText("Stop " + juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2));
+                recordButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffb3261e));
+            }
+            else
+            {
+                recordButton.setButtonText("Record");
+                recordButton.removeColour(juce::TextButton::buttonColourId);
+            }
+
+            // A message about a take stays up until the next one replaces it.
+            if (recording.message != lastRecordingMessage)
+            {
+                lastRecordingMessage = recording.message;
+                messageLabel.setText(recording.message, juce::dontSendNotification);
+                messageTicks = 0;
+            }
+            const bool show = recording.hasFile && ! recording.active;
+            if (show != showButton.isVisible())
+            {
+                showButton.setVisible(show);
+                resized();
+            }
+        }
         if (deleteArmedTicks > 0 && --deleteArmedTicks == 0)
             deleteButton.setButtonText("Delete");
         if (messageTicks > 0 && --messageTicks == 0)
@@ -366,6 +437,13 @@ namespace fotosynth
         }
         frameMenu.box.setBounds(presetRow.removeFromRight(92));
         frameMenu.label.setBounds(presetRow.removeFromRight(40));
+        presetRow.removeFromRight(4);
+        recordButton.setBounds(presetRow.removeFromRight(84));
+        if (showButton.isVisible())
+        {
+            presetRow.removeFromRight(4);
+            showButton.setBounds(presetRow.removeFromRight(50));
+        }
         messageLabel.setBounds(presetRow.reduced(10, 0));
 
         const int columns = knobs.size() + 2;

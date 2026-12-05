@@ -34,12 +34,15 @@ jobs:
 
       - name: Analyzer, flash guard and shader tests
         run: |
-          cmake --build Fotosynth/build --target FotosynthTests FotosynthGuardTests FotosynthShaderCheck FotosynthRenderCheck
+          cmake --build Fotosynth/build --target FotosynthTests FotosynthGuardTests FotosynthTapTests FotosynthShaderCheck FotosynthRenderCheck FotosynthRecordCheck
           ctest --test-dir Fotosynth/build --output-on-failure
           Fotosynth/build/FotosynthShaderCheck || [ $? -eq 77 ]
 
       - name: Draw every scene with the real renderer and print the pictures
         run: Fotosynth/build/FotosynthRenderCheck --images || [ $? -eq 77 ]
+
+      - name: Record a short take, then open the file and check it
+        run: Fotosynth/build/FotosynthRecordCheck --images || [ $? -eq 77 ]
 
       - name: Check the bundles
         run: |
@@ -70,5 +73,5 @@ jobs:
 
       - name: Analyzer tests
         run: |
-          cmake --build Fotosynth/build --target FotosynthTests FotosynthGuardTests
+          cmake --build Fotosynth/build --target FotosynthTests FotosynthGuardTests FotosynthTapTests
           ctest --test-dir Fotosynth/build --output-on-failure
