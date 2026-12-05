@@ -123,8 +123,10 @@ static float4 scenePass(float2 uv, Uniforms u)
     float sparks = smoothstep(0.58, 0.92, detail) * u.high * u.react;
     float crest = smoothstep(0.62, 0.95, f * 0.6 + folds * 0.5);
     float3 glow = u.palette[4].rgb;
+    // Heat makes the lit parts of the smoke burn brighter.
+    colour *= 1.0 + 0.9 * u.heat * smoothstep(0.40, 0.85, f);
     colour += glow * sparks * 0.9;
-    colour += glow * crest * (0.04 + 2.2 * u.kick * u.react);
+    colour += glow * crest * (0.04 + 0.55 * u.heat + (1.0 + 1.4 * u.heat) * u.kick * u.react);
 
     return float4(colour, 1.0);
 }
@@ -175,7 +177,10 @@ static float4 brightPass(float2 uv, Uniforms u, texture2d<float> picture, sample
 {
     float3 c = picture.sample(s, uv).rgb;
     float peak = max(c.r, max(c.g, c.b));
-    return float4(c * smoothstep(0.80, 1.60, peak), 1.0);
+    // Heat lowers the bar: at zero only the brightest light glows, at full
+    // the picture's own mid-tones do too.
+    float threshold = mix(0.90, 0.06, u.heat);
+    return float4(c * smoothstep(threshold, threshold + 0.50, peak), 1.0);
 }
 
 static float4 blurPass(float2 uv, Uniforms u, texture2d<float> picture, sampler s)
@@ -194,7 +199,7 @@ static float4 outputPass(float2 uv, Uniforms u, texture2d<float> picture, sample
 {
     float3 c = picture.sample(s, uv).rgb;
     float3 halo = bloom.sample(s2, uv).rgb;
-    c += halo * (0.10 + 1.4 * u.heat) * (1.0 + 0.5 * u.kick * u.react);
+    c += halo * (2.0 * u.heat) * (1.0 + 0.4 * u.kick * u.react);
 
     c *= 0.4 + 1.2 * u.brightness;
 

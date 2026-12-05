@@ -154,10 +154,10 @@ namespace fotosynth
     {
         auto area = getLocalBounds().reduced(10, 8);
         const int columns = knobs.size() + 1;
-        const int gap = 10;
+        constexpr int gap = 10;
         const int columnWidth = (area.getWidth() - gap * (columns - 1)) / columns;
 
-        const auto place = [&area, columnWidth, gap](juce::Label& label, juce::Component& control)
+        const auto place = [&area, columnWidth](juce::Label& label, juce::Component& control)
         {
             auto column = area.removeFromLeft(columnWidth);
             area.removeFromLeft(gap);
