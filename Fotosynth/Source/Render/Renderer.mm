@@ -3,6 +3,7 @@
     Copyright (C) 2026 Eldrin. Licensed under GPLv3 or later.
 
     Objective-C++ with ARC. Deliberately includes no JUCE headers.
+    See Renderer.h for how the renderer is used.
 
     Each frame is drawn in passes, all full-screen triangles:
       scene  -> the scene, in linear light, into a half-float texture
@@ -14,10 +15,9 @@
 
 #import <AppKit/AppKit.h>
 #import <Metal/Metal.h>
-#import <MetalKit/MetalKit.h>
 #import <QuartzCore/QuartzCore.h>
 
-#include "MetalView.h"
+#import "Renderer.h"
 #include "FlashGuard.h"
 #include "Palettes.h"
 #include "Scenes.h"
@@ -73,12 +73,6 @@ namespace
     float clamp01(float x) { return std::min(1.0f, std::max(0.0f, x)); }
 }
 
-@interface FSRenderer : NSObject <MTKViewDelegate>
-- (instancetype)initWithDevice:(id<MTLDevice>)device error:(NSString**)error;
-- (void)setSource:(std::function<fotosynth::FrameInputs()>)source;
-- (fotosynth::RenderStats)stats;
-@end
-
 @implementation FSRenderer
 {
     id<MTLDevice> _device;
@@ -94,8 +88,11 @@ namespace
     bool _historyValid;
 
     std::function<fotosynth::FrameInputs()> _source;
-    CFTimeInterval _startTime, _lastFrameTime, _statsWindowStart, _lastResizeTime;
+    double _time;
+    CFTimeInterval _statsWindowStart;
     int _statsWindowFrames;
+    id<MTLTexture> _picture;
+    id<MTLTexture> _readback;
 
     float _smoothedLevel, _bass, _mid, _high, _kickPulse, _flow;
     unsigned int _lastKicks;
@@ -109,6 +106,7 @@ namespace
     float _palette[5][4];
     bool _havePalette;
 
+    Uniforms _outputUniforms;
     fotosynth::RenderStats _stats;
 }
 
@@ -169,9 +167,7 @@ namespace
     sampler.tAddressMode = MTLSamplerAddressModeMirrorRepeat;
     _sampler = [device newSamplerStateWithDescriptor:sampler];
 
-    _startTime = CACurrentMediaTime();
-    _lastFrameTime = _startTime;
-    _statsWindowStart = _startTime;
+    _statsWindowStart = CACurrentMediaTime();
     return self;
 }
 
@@ -194,14 +190,23 @@ namespace
     return [_device newTextureWithDescriptor:descriptor];
 }
 
-/// Makes the working textures for a drawable of the given size, if they are not that size already.
-- (void)prepareTexturesForDrawableSize:(CGSize)size
++ (CGSize)renderSizeForDisplaySize:(CGSize)size
 {
     const double pixels = std::max(1.0, size.width * size.height);
     const double scale = std::min(1.0, std::sqrt(maxRenderPixels / pixels));
-    const NSUInteger width = (NSUInteger) std::max(16.0, std::round(size.width * scale));
-    const NSUInteger height = (NSUInteger) std::max(16.0, std::round(size.height * scale));
+    return CGSizeMake(std::max(16.0, std::round(size.width * scale)), std::max(16.0, std::round(size.height * scale)));
+}
 
+- (id<MTLCommandQueue>)commandQueue
+{
+    return _queue;
+}
+
+/// Makes the working textures at the given size, if they are not that size already.
+- (void)prepareTexturesWidth:(NSUInteger)width height:(NSUInteger)height
+{
+    width = std::max<NSUInteger>(16, width);
+    height = std::max<NSUInteger>(16, height);
     if (_sceneTexture != nil && _sceneTexture.width == width && _sceneTexture.height == height)
         return;
 
@@ -215,15 +220,10 @@ namespace
 
     // New textures hold no previous picture, so trails start afresh.
     _historyValid = false;
+    _picture = nil;
+    _readback = nil;
     _stats.pixelWidth = (int) width;
     _stats.pixelHeight = (int) height;
-}
-
-- (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size
-{
-    (void) view;
-    (void) size;
-    _lastResizeTime = CACurrentMediaTime();
 }
 
 /// Draws one full-screen pass into `target`.
@@ -260,21 +260,11 @@ namespace
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 }
 
-- (void)drawInMTKView:(MTKView*)view
+- (void)renderFrameWithDelta:(float)dt width:(NSUInteger)width height:(NSUInteger)height
 {
-    MTLRenderPassDescriptor* screenPass = view.currentRenderPassDescriptor;
-    id<CAMetalDrawable> drawable = view.currentDrawable;
-    if (screenPass == nil || drawable == nil)
-        return;
-
-    const CGSize drawableSize = view.drawableSize;
-    if (drawableSize.width < 1.0 || drawableSize.height < 1.0)
-        return;
-    [self prepareTexturesForDrawableSize:drawableSize];
-
-    const CFTimeInterval now = CACurrentMediaTime();
-    const float dt = (float) std::min(0.1, std::max(0.0, now - _lastFrameTime));
-    _lastFrameTime = now;
+    [self prepareTexturesWidth:width height:height];
+    dt = std::min(0.1f, std::max(0.0f, dt));
+    _time += dt;
 
     fotosynth::FrameInputs inputs;
     if (_source)
@@ -332,7 +322,7 @@ namespace
     Uniforms uniforms {};
     uniforms.resolution[0] = (float) _sceneTexture.width;
     uniforms.resolution[1] = (float) _sceneTexture.height;
-    uniforms.time = (float) (now - _startTime);
+    uniforms.time = (float) _time;
     uniforms.flow = _flow;
     uniforms.bass = _bass;
     uniforms.mid = _mid;
@@ -375,34 +365,91 @@ namespace
         [self runPass:_blurPipeline on:commandBuffer target:_bloom[0] uniforms:blur textureA:_bloom[1] textureB:nil];
     }
 
-    id<MTLRenderCommandEncoder> screen = [commandBuffer renderCommandEncoderWithDescriptor:screenPass];
-    [self encode:_outputPipeline with:screen uniforms:uniforms textureA:picture textureB:_bloom[0]];
-    [screen endEncoding];
+    [commandBuffer commit];
 
+    _picture = picture;
+    _outputUniforms = uniforms;
     _accumIndex = 1 - _accumIndex;
     _historyValid = true;
-
-    // While the window is being resized, present in step with the window's
-    // own redraw. Otherwise the previous frame is shown stretched or torn
-    // for a moment at each new size.
-    const bool resizing = view.inLiveResize || (now - _lastResizeTime) < 0.25;
-    CAMetalLayer* metalLayer = [view.layer isKindOfClass:[CAMetalLayer class]] ? (CAMetalLayer*) view.layer : nil;
-    if (metalLayer != nil && metalLayer.presentsWithTransaction != resizing)
-        metalLayer.presentsWithTransaction = resizing;
-
-    if (resizing && metalLayer != nil)
-    {
-        [commandBuffer commit];
-        [commandBuffer waitUntilScheduled];
-        [drawable present];
-    }
-    else
-    {
-        [commandBuffer presentDrawable:drawable];
-        [commandBuffer commit];
-    }
-
     ++_stats.framesDrawn;
+}
+
+- (void)encodeOutputOn:(id<MTLCommandBuffer>)commandBuffer
+                  pass:(MTLRenderPassDescriptor*)pass
+            targetSize:(CGSize)targetSize
+{
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
+    id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];
+
+    if (_picture != nil && targetSize.width >= 1.0 && targetSize.height >= 1.0)
+    {
+        // Fit the picture inside the target, keeping its shape.
+        const double pictureAspect = (double) _picture.width / (double) _picture.height;
+        const double targetAspect = targetSize.width / targetSize.height;
+        double width = targetSize.width, height = targetSize.height;
+        if (targetAspect > pictureAspect * 1.002)
+            width = std::round(height * pictureAspect);
+        else if (targetAspect < pictureAspect / 1.002)
+            height = std::round(width / pictureAspect);
+
+        MTLViewport viewport;
+        viewport.originX = std::floor((targetSize.width - width) * 0.5);
+        viewport.originY = std::floor((targetSize.height - height) * 0.5);
+        viewport.width = width;
+        viewport.height = height;
+        viewport.znear = 0.0;
+        viewport.zfar = 1.0;
+        [encoder setViewport:viewport];
+        [self encode:_outputPipeline with:encoder uniforms:_outputUniforms textureA:_picture textureB:_bloom[0]];
+    }
+    [encoder endEncoding];
+}
+
+- (NSData*)copyOutputPixelsWidth:(NSUInteger*)outWidth height:(NSUInteger*)outHeight
+{
+    if (_picture == nil)
+        return nil;
+
+    const NSUInteger width = _picture.width, height = _picture.height;
+    if (_readback == nil || _readback.width != width || _readback.height != height)
+    {
+        MTLTextureDescriptor* descriptor =
+            [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:width height:height mipmapped:NO];
+        descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        descriptor.storageMode = _device.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
+        _readback = [_device newTextureWithDescriptor:descriptor];
+    }
+
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = _readback;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+    id<MTLCommandBuffer> commandBuffer = [_queue commandBuffer];
+    [self encodeOutputOn:commandBuffer pass:pass targetSize:CGSizeMake((CGFloat) width, (CGFloat) height)];
+    if (_readback.storageMode == MTLStorageModeManaged)
+    {
+        id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+        [blit synchronizeResource:_readback];
+        [blit endEncoding];
+    }
+    [commandBuffer commit];
+    [commandBuffer waitUntilCompleted];
+
+    NSMutableData* pixels = [NSMutableData dataWithLength:width * height * 4];
+    [_readback getBytes:pixels.mutableBytes
+            bytesPerRow:width * 4
+             fromRegion:MTLRegionMake2D(0, 0, width, height)
+            mipmapLevel:0];
+    if (outWidth != nullptr)
+        *outWidth = width;
+    if (outHeight != nullptr)
+        *outHeight = height;
+    return pixels;
+}
+
+- (void)noteFramePresented:(CFTimeInterval)now
+{
     ++_statsWindowFrames;
     if (now - _statsWindowStart >= 1.0)
     {
@@ -412,86 +459,3 @@ namespace
     }
 }
 @end
-
-namespace fotosynth
-{
-    struct MetalView::Impl
-    {
-        MTKView* view = nil;
-        FSRenderer* renderer = nil;
-        std::string error;
-        std::string deviceName;
-    };
-
-    MetalView::MetalView() : impl(std::make_unique<Impl>())
-    {
-        @autoreleasepool
-        {
-            id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-            if (device == nil)
-            {
-                impl->error = "no Metal device is available on this Mac";
-                return;
-            }
-            impl->deviceName = device.name.UTF8String != nullptr ? device.name.UTF8String : "";
-
-            NSString* rendererError = nil;
-            FSRenderer* renderer = [[FSRenderer alloc] initWithDevice:device error:&rendererError];
-            if (renderer == nil)
-            {
-                impl->error = rendererError != nil ? rendererError.UTF8String : "renderer failed to start";
-                return;
-            }
-
-            MTKView* view = [[MTKView alloc] initWithFrame:NSMakeRect(0, 0, 960, 540) device:device];
-            view.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
-            view.clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 1.0);
-            view.framebufferOnly = YES;
-            view.preferredFramesPerSecond = 60;
-            view.enableSetNeedsDisplay = NO;
-            view.paused = NO;
-            // JUCE sets this view's frame itself. With an autoresizing mask
-            // AppKit resizes it as well, and in Logic the two fight: the
-            // window flickers larger and can run away.
-            view.autoresizingMask = NSViewNotSizable;
-            view.autoResizeDrawable = YES;
-            view.layerContentsPlacement = NSViewLayerContentsPlacementTopLeft;
-            view.delegate = renderer;
-
-            impl->renderer = renderer;
-            impl->view = view;
-        }
-    }
-
-    MetalView::~MetalView()
-    {
-        stop();
-    }
-
-    bool MetalView::isAvailable() const { return impl->view != nil; }
-    std::string MetalView::error() const { return impl->error; }
-    std::string MetalView::deviceName() const { return impl->deviceName; }
-    void* MetalView::nativeView() const { return (__bridge void*) impl->view; }
-
-    void MetalView::setFrameSource(std::function<FrameInputs()> source)
-    {
-        if (impl->renderer != nil)
-            [impl->renderer setSource:std::move(source)];
-    }
-
-    void MetalView::stop()
-    {
-        if (impl->view != nil)
-        {
-            impl->view.paused = YES;
-            impl->view.delegate = nil;
-        }
-        if (impl->renderer != nil)
-            [impl->renderer setSource:nullptr];
-    }
-
-    RenderStats MetalView::stats() const
-    {
-        return impl->renderer != nil ? [impl->renderer stats] : RenderStats {};
-    }
-}

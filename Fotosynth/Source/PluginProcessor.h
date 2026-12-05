@@ -9,6 +9,11 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "Analysis/Analyzer.h"
 #include "Presets/PresetManager.h"
+#include "Render/FrameInputs.h"
+
+#if JUCE_MAC
+ #include "Render/VisualEngine.h"
+#endif
 
 namespace fotosynth
 {
@@ -75,10 +80,26 @@ namespace fotosynth
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 
+        /// Everything the picture needs for one frame. Message thread.
+        FrameInputs currentFrameInputs() const;
+
+       #if JUCE_MAC
+        /// The picture and its windows, made on first use. It outlives the
+        /// editor, so the output window keeps running when the editor closes.
+        /// Message thread only.
+        VisualEngine& visualEngine();
+       #endif
+
     private:
         void readHostTimeline();
 
         Analyzer analyzer;
+
+        std::atomic<float>* lookValues[10] = {};
+
+       #if JUCE_MAC
+        std::unique_ptr<VisualEngine> engine;
+       #endif
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(FotosynthProcessor)
     };

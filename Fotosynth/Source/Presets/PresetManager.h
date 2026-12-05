@@ -33,6 +33,15 @@ namespace fotosynth
 
         bool remove(const juce::String& name);
 
+        /// A fresh scene, palette and settings, chosen to be worth looking at:
+        /// brightness stays near the middle and long trails are uncommon.
+        void randomize();
+
+        /// Returns to the look before the last load or randomize. Calling it
+        /// again swaps back, so it also works as an A/B switch.
+        bool canGoBack() const { return ! previousValues.empty(); }
+        void goBack();
+
         /// The preset last loaded or saved; empty if none.
         juce::String currentName() const { return current; }
         void setCurrentName(const juce::String& name) { current = name; }
@@ -47,6 +56,7 @@ namespace fotosynth
 
         Values captureValues() const;
         void applyValues(const Values&);
+        void rememberCurrentLook();
         juce::File fileFor(const juce::String& name) const;
         static juce::String cleanName(const juce::String& name);
         static bool isLookParameter(const juce::String& id);
@@ -54,5 +64,8 @@ namespace fotosynth
         juce::AudioProcessorValueTreeState& parameters;
         juce::String current;
         Values loadedValues;
+        Values previousValues;
+        juce::String previousName;
+        juce::Random random;
     };
 }

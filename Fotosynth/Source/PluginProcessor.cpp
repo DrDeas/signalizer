@@ -15,7 +15,50 @@ namespace fotosynth
               .withOutput("Output", juce::AudioChannelSet::stereo(), true))
         , parameters(*this, nullptr, "Fotosynth", createParameterLayout())
     {
+        static const char* const ids[] = {
+            ParamID::react, ParamID::brightness, ParamID::chaos, ParamID::trails, ParamID::heat,
+            ParamID::vignette, ParamID::symmetry, ParamID::palette, ParamID::scene, ParamID::flashGuard,
+        };
+        for (size_t i = 0; i < std::size(ids); ++i)
+            lookValues[i] = parameters.getRawParameterValue(ids[i]);
     }
+
+    FrameInputs FotosynthProcessor::currentFrameInputs() const
+    {
+        const auto relaxed = std::memory_order_relaxed;
+        FrameInputs inputs;
+        inputs.level = snapshot.level.load(relaxed);
+        inputs.bass = snapshot.bass.load(relaxed);
+        inputs.mid = snapshot.mid.load(relaxed);
+        inputs.high = snapshot.high.load(relaxed);
+        inputs.kicks = snapshot.kicks.load(relaxed);
+        inputs.kickStrength = snapshot.kickStrength.load(relaxed);
+        inputs.accents = snapshot.accents.load(relaxed);
+        inputs.react = lookValues[0]->load(relaxed);
+        inputs.brightness = lookValues[1]->load(relaxed);
+        inputs.chaos = lookValues[2]->load(relaxed);
+        inputs.trails = lookValues[3]->load(relaxed);
+        inputs.heat = lookValues[4]->load(relaxed);
+        inputs.vignette = lookValues[5]->load(relaxed);
+        inputs.symmetry = juce::roundToInt(lookValues[6]->load(relaxed));
+        inputs.palette = juce::roundToInt(lookValues[7]->load(relaxed));
+        inputs.scene = juce::roundToInt(lookValues[8]->load(relaxed));
+        inputs.flashGuard = lookValues[9]->load(relaxed) >= 0.5f;
+        return inputs;
+    }
+
+   #if JUCE_MAC
+    VisualEngine& FotosynthProcessor::visualEngine()
+    {
+        if (engine == nullptr)
+        {
+            engine = std::make_unique<VisualEngine>();
+            // The engine is destroyed with this processor, before the values it reads.
+            engine->setFrameSource([this] { return currentFrameInputs(); });
+        }
+        return *engine;
+    }
+   #endif
 
     void FotosynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     {

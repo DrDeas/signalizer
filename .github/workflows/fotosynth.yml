@@ -32,11 +32,14 @@ jobs:
         if: failure()
         run: cat Fotosynth/build/auval.log || true
 
-      - name: Analyzer and shader tests
+      - name: Analyzer, flash guard and shader tests
         run: |
-          cmake --build Fotosynth/build --target FotosynthTests FotosynthGuardTests FotosynthShaderCheck
+          cmake --build Fotosynth/build --target FotosynthTests FotosynthGuardTests FotosynthShaderCheck FotosynthRenderCheck
           ctest --test-dir Fotosynth/build --output-on-failure
           Fotosynth/build/FotosynthShaderCheck || [ $? -eq 77 ]
+
+      - name: Draw every scene with the real renderer and print the pictures
+        run: Fotosynth/build/FotosynthRenderCheck --images || [ $? -eq 77 ]
 
       - name: Check the bundles
         run: |

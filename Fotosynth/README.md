@@ -9,7 +9,7 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 5 of the first release, part one: presets and the flash guard. Four so far, all drawn through the shared
+Step 5 of the first release: presets, the flash guard, the output window and Randomize. Recording is next. Four so far, all drawn through the shared
 symmetry, trails and bloom pipeline in eight palettes:
 
 - **Drift** - folding, domain-warped smoke
@@ -23,6 +23,10 @@ Presets: ten built-in looks, plus your own, saved as small files in
 Flash guard (on by default): the picture can flash at most three times a
 second, however fast the kicks come. It lowers the risk for photosensitive
 viewers; it is not a guarantee, and it does not measure the picture on screen.
+
+Randomize picks a fresh scene, palette and settings; Back returns to the look
+before it. Output opens a separate window with the picture only, for a second
+screen, which keeps running when the plugin window is closed.
 
 Host parameters: Scene, React, Chaos, Trails, Heat, Brightness, Symmetry,
 Vignette, Palette, Flash Guard. The words at the right of the status line show or hide the
@@ -49,7 +53,9 @@ only targets this Mac's processor.
 - `Source/Presets/PresetManager.*` - built-in and user presets
 - `Source/Render/FlashGuard.h` - limits how often the picture can flash; tested in `Tests/`
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
-- `Source/Render/MetalView.*` - the Metal renderer, behind a plain C++ interface
+- `Source/Render/Renderer.*` - the Metal renderer: owns the picture, tied to no window
+- `Source/Render/VisualEngine.*` - the renderer plus its views and the output window, behind a plain C++ interface
+- `Source/Render/FrameInputs.h` - what the renderer is told each frame
 - `Source/Render/Shaders.h` - the shader source, one function per pass
 - `Source/Render/Scenes.h` - the list of scenes
 - `Source/Render/Palettes.h` - the colour palettes

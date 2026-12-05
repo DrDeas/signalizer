@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(Fotosynth VERSION 0.5.0 LANGUAGES C CXX)
+project(Fotosynth VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -49,9 +49,10 @@ target_sources(Fotosynth PRIVATE
     Source/Presets/PresetManager.cpp)
 
 if(APPLE)
-    target_sources(Fotosynth PRIVATE Source/Render/MetalView.mm)
-    # The Metal view is plain Objective-C++ with ARC; it includes no JUCE headers.
-    set_source_files_properties(Source/Render/MetalView.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_sources(Fotosynth PRIVATE Source/Render/Renderer.mm Source/Render/VisualEngine.mm)
+    # The Metal side is plain Objective-C++ with ARC; it includes no JUCE headers.
+    set_source_files_properties(Source/Render/Renderer.mm Source/Render/VisualEngine.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Fotosynth PRIVATE
         "-framework Metal" "-framework MetalKit" "-framework QuartzCore" "-framework AppKit")
 endif()
@@ -89,4 +90,13 @@ if(APPLE)
     target_link_libraries(FotosynthShaderCheck PRIVATE "-framework Metal" "-framework Foundation")
     add_test(NAME FotosynthShaders COMMAND FotosynthShaderCheck)
     set_tests_properties(FotosynthShaders PROPERTIES SKIP_RETURN_CODE 77)
+
+    # Draws every scene with the real renderer, without a window.
+    add_executable(FotosynthRenderCheck EXCLUDE_FROM_ALL Tests/RenderCheck.mm Source/Render/Renderer.mm)
+    set_source_files_properties(Tests/RenderCheck.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(FotosynthRenderCheck PRIVATE
+        "-framework Metal" "-framework Foundation" "-framework QuartzCore"
+        "-framework CoreGraphics" "-framework ImageIO")
+    add_test(NAME FotosynthRender COMMAND FotosynthRenderCheck)
+    set_tests_properties(FotosynthRender PROPERTIES SKIP_RETURN_CODE 77)
 endif()

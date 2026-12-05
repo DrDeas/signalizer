@@ -23,53 +23,24 @@ namespace fotosynth
         setOpaque(true);
 
        #if JUCE_MAC
-        metalView = std::make_unique<MetalView>();
-        if (metalView->isAvailable())
+        auto& engine = fotosynth.visualEngine();
+        if (engine.isAvailable())
         {
-            // The view reads these atomics on the main thread, once a frame.
-            // It is stopped in the destructor before any of them go away.
-            auto* snapshot = &fotosynth.snapshot;
-            auto& parameters = fotosynth.parameters;
-            auto* react = parameters.getRawParameterValue(ParamID::react);
-            auto* brightness = parameters.getRawParameterValue(ParamID::brightness);
-            auto* chaos = parameters.getRawParameterValue(ParamID::chaos);
-            auto* trails = parameters.getRawParameterValue(ParamID::trails);
-            auto* heat = parameters.getRawParameterValue(ParamID::heat);
-            auto* vignette = parameters.getRawParameterValue(ParamID::vignette);
-            auto* symmetry = parameters.getRawParameterValue(ParamID::symmetry);
-            auto* palette = parameters.getRawParameterValue(ParamID::palette);
-            auto* scene = parameters.getRawParameterValue(ParamID::scene);
-            auto* flashGuard = parameters.getRawParameterValue(ParamID::flashGuard);
-            metalView->setFrameSource([=]
-            {
-                const auto relaxed = std::memory_order_relaxed;
-                FrameInputs inputs;
-                inputs.level = snapshot->level.load(relaxed);
-                inputs.bass = snapshot->bass.load(relaxed);
-                inputs.mid = snapshot->mid.load(relaxed);
-                inputs.high = snapshot->high.load(relaxed);
-                inputs.kicks = snapshot->kicks.load(relaxed);
-                inputs.kickStrength = snapshot->kickStrength.load(relaxed);
-                inputs.react = react->load(relaxed);
-                inputs.brightness = brightness->load(relaxed);
-                inputs.chaos = chaos->load(relaxed);
-                inputs.trails = trails->load(relaxed);
-                inputs.heat = heat->load(relaxed);
-                inputs.vignette = vignette->load(relaxed);
-                inputs.symmetry = juce::roundToInt(symmetry->load(relaxed));
-                inputs.palette = juce::roundToInt(palette->load(relaxed));
-                inputs.scene = juce::roundToInt(scene->load(relaxed));
-                inputs.accents = snapshot->accents.load(relaxed);
-                inputs.flashGuard = flashGuard->load(relaxed) >= 0.5f;
-                return inputs;
-            });
-            metalHost.setView(metalView->nativeView());
+            nativeView = engine.createView();
+            metalHost.setView(nativeView);
             addAndMakeVisible(metalHost);
-            rendererNote = "Metal: " + juce::String(metalView->deviceName());
+            rendererNote = "Metal: " + juce::String(engine.deviceName());
+
+            controls.onOutputClicked = [this]
+            {
+                auto& e = fotosynth.visualEngine();
+                e.setOutputWindowVisible(! e.isOutputWindowVisible(), "Fotosynth Output");
+            };
+            controls.isOutputShowing = [this] { return fotosynth.visualEngine().isOutputWindowVisible(); };
         }
         else
         {
-            rendererNote = "Metal unavailable: " + juce::String(metalView->error());
+            rendererNote = "Metal unavailable: " + juce::String(engine.error());
         }
        #else
         rendererNote = "No renderer on this platform yet (the Metal renderer is macOS only)";
@@ -82,7 +53,7 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 640, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
+        const int minWidth = 780, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
         int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
@@ -105,11 +76,11 @@ namespace fotosynth
     {
         stopTimer();
        #if JUCE_MAC
-        // Stop drawing and detach the native view before anything it reads is destroyed.
-        if (metalView != nullptr)
-            metalView->stop();
+        // Detach this window's view. The engine, and the output window if it
+        // is open, carry on without it.
         metalHost.setView(nullptr);
-        metalView.reset();
+        if (nativeView != nullptr)
+            fotosynth.visualEngine().releaseView(nativeView);
        #endif
     }
 
@@ -145,6 +116,32 @@ namespace fotosynth
         nameEditor.onEscapeKey = [this] { endNaming(false); };
         nameEditor.onFocusLost = [this] { endNaming(false); };
         addChildComponent(nameEditor);
+
+        randomizeButton.setTooltip("A fresh scene, palette and settings.");
+        randomizeButton.onClick = [this]
+        {
+            presets.randomize();
+            shownText.clear();
+            showCurrentPreset();
+        };
+        backButton.setTooltip("Return to the look before the last preset or Randomize.");
+        backButton.onClick = [this]
+        {
+            presets.goBack();
+            shownText.clear();
+            showCurrentPreset();
+        };
+        outputButton.setTooltip("A separate window with the picture only, for a second screen. Double-click it for full screen.");
+        outputButton.setClickingTogglesState(false);
+        outputButton.onClick = [this]
+        {
+            if (onOutputClicked)
+                onOutputClicked();
+            refresh();
+        };
+        addAndMakeVisible(randomizeButton);
+        addAndMakeVisible(backButton);
+        addChildComponent(outputButton);
 
         saveButton.onClick = [this] { nameEditor.isVisible() ? endNaming(true) : beginNaming(); };
         deleteButton.onClick = [this] { deleteClicked(); };
@@ -187,6 +184,7 @@ namespace fotosynth
         setUpMenu(paletteMenu, ParamID::palette, "Palette");
 
         rebuildPresetMenu();
+        refresh();
     }
 
     void FotosynthEditor::ControlsStrip::rebuildPresetMenu()
@@ -226,6 +224,7 @@ namespace fotosynth
                 presetBox.setText(text, juce::dontSendNotification);
         }
         deleteButton.setEnabled(presets.isUserPreset(name));
+        backButton.setEnabled(presets.canGoBack());
     }
 
     void FotosynthEditor::ControlsStrip::beginNaming()
@@ -278,11 +277,14 @@ namespace fotosynth
         deleteButton.setButtonText("Delete");
         if (presets.remove(presets.currentName()))
             rebuildPresetMenu();
+        refresh();
     }
 
     void FotosynthEditor::ControlsStrip::refresh()
     {
         showCurrentPreset();
+        outputButton.setVisible(onOutputClicked != nullptr);
+        outputButton.setToggleState(isOutputShowing != nullptr && isOutputShowing(), juce::dontSendNotification);
         if (deleteArmedTicks > 0 && --deleteArmedTicks == 0)
             deleteButton.setButtonText("Delete");
         if (messageTicks > 0 && --messageTicks == 0)
@@ -301,14 +303,20 @@ namespace fotosynth
         auto presetRow = area.removeFromTop(24);
         area.removeFromTop(10);
         presetLabel.setBounds(presetRow.removeFromLeft(46));
-        const auto nameArea = presetRow.removeFromLeft(juce::jmin(260, presetRow.getWidth() / 3));
+        const auto nameArea = presetRow.removeFromLeft(juce::jmin(220, presetRow.getWidth() / 4));
         presetBox.setBounds(nameArea);
         nameEditor.setBounds(nameArea);
         presetRow.removeFromLeft(8);
         saveButton.setBounds(presetRow.removeFromLeft(56));
         presetRow.removeFromLeft(6);
         deleteButton.setBounds(presetRow.removeFromLeft(62));
+        presetRow.removeFromLeft(14);
+        randomizeButton.setBounds(presetRow.removeFromLeft(88));
+        presetRow.removeFromLeft(6);
+        backButton.setBounds(presetRow.removeFromLeft(52));
         flashGuardButton.setBounds(presetRow.removeFromRight(112));
+        presetRow.removeFromRight(8);
+        outputButton.setBounds(presetRow.removeFromRight(66));
         messageLabel.setBounds(presetRow.reduced(10, 0));
 
         const int columns = knobs.size() + 2;
@@ -440,7 +448,7 @@ namespace fotosynth
 
         bool showFallback = true;
        #if JUCE_MAC
-        showFallback = metalView == nullptr || ! metalView->isAvailable();
+        showFallback = nativeView == nullptr;
        #endif
         if (showFallback)
         {
@@ -551,9 +559,9 @@ namespace fotosynth
         text << "Fotosynth " << FOTOSYNTH_VERSION_STRING << "  |  " << rendererNote;
 
        #if JUCE_MAC
-        if (metalView != nullptr && metalView->isAvailable())
+        if (nativeView != nullptr)
         {
-            const auto stats = metalView->stats();
+            const auto stats = fotosynth.visualEngine().stats();
             text << "  |  " << juce::String(stats.framesPerSecond, 1) << " fps  "
                  << stats.pixelWidth << "x" << stats.pixelHeight;
         }

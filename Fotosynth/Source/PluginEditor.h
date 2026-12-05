@@ -8,9 +8,6 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
 
-#if JUCE_MAC
- #include "Render/MetalView.h"
-#endif
 
 namespace fotosynth
 {
@@ -52,6 +49,10 @@ namespace fotosynth
             /// Called a few times a second to keep the preset row up to date.
             void refresh();
 
+            /// Set by the editor where an output window is available.
+            std::function<void()> onOutputClicked;
+            std::function<bool()> isOutputShowing;
+
         private:
             struct Knob
             {
@@ -79,6 +80,7 @@ namespace fotosynth
             juce::ComboBox presetBox;
             juce::TextEditor nameEditor;
             juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
+            juce::TextButton randomizeButton { "Randomize" }, backButton { "Back" }, outputButton { "Output" };
             juce::ToggleButton flashGuardButton { "Flash guard" };
             std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
             juce::StringArray menuNames;
@@ -107,7 +109,7 @@ namespace fotosynth
         FotosynthProcessor& fotosynth;
 
        #if JUCE_MAC
-        std::unique_ptr<MetalView> metalView;
+        void* nativeView = nullptr; ///< the engine's view for this window
         juce::NSViewComponent metalHost;
        #endif
 

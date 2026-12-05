@@ -144,9 +144,60 @@ namespace fotosynth
                 return false;
         }
 
+        rememberCurrentLook();
         applyValues(values);
         current = name;
         return true;
+    }
+
+    void PresetManager::rememberCurrentLook()
+    {
+        previousValues = captureValues();
+        previousName = current;
+    }
+
+    void PresetManager::randomize()
+    {
+        rememberCurrentLook();
+
+        const auto choiceCount = [this](const char* id)
+        {
+            auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(id));
+            return choice != nullptr ? choice->choices.size() : 1;
+        };
+        const auto between = [this](float low, float high) { return low + (high - low) * random.nextFloat(); };
+
+        // Symmetry is off a little under half the time; otherwise one of the
+        // counts that look best.
+        static const int symmetries[] = { 1, 2, 3, 4, 5, 6, 8, 10, 12 };
+        const int symmetry = random.nextFloat() < 0.45f ? 0 : symmetries[random.nextInt((int) std::size(symmetries))];
+
+        const float trails = random.nextFloat();
+
+        Values values;
+        values[ParamID::scene] = (float) random.nextInt(choiceCount(ParamID::scene));
+        values[ParamID::palette] = (float) random.nextInt(choiceCount(ParamID::palette));
+        values[ParamID::symmetry] = (float) symmetry;
+        values[ParamID::react] = between(0.45f, 1.0f);
+        values[ParamID::chaos] = between(0.0f, 1.0f);
+        values[ParamID::trails] = 0.85f * trails * trails;
+        values[ParamID::heat] = between(0.15f, 0.85f);
+        values[ParamID::brightness] = between(0.45f, 0.60f);
+        values[ParamID::vignette] = between(0.0f, 0.5f);
+
+        applyValues(values);
+        current = "Randomized";
+    }
+
+    void PresetManager::goBack()
+    {
+        if (previousValues.empty())
+            return;
+        const auto values = previousValues;
+        const auto name = previousName;
+        rememberCurrentLook();
+        applyValues(values);
+        current = name;
     }
 
     bool PresetManager::save(const juce::String& requestedName, juce::String& error)
