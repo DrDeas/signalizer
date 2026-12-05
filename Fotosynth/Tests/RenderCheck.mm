@@ -93,7 +93,7 @@ int main(int argc, const char* argv[])
             }];
 
             for (frame = 0; frame < 300; ++frame)
-                [renderer renderFrameWithDelta:1.0f / 60.0f width:width height:height];
+                [renderer renderFrameWithDelta:1.0f / 60.0f displayWidth:width displayHeight:height];
 
             NSUInteger w = 0, h = 0;
             NSData* pixels = [renderer copyOutputPixelsWidth:&w height:&h];
@@ -132,6 +132,37 @@ int main(int argc, const char* argv[])
                 printf("IMAGE-END %s\n", name);
             }
         }
+        // The frame shape: the picture is the largest of that shape that fits the display.
+        struct ShapeCase { float aspect; NSUInteger displayWidth, displayHeight, expectWidth, expectHeight; };
+        const ShapeCase cases[] = {
+            { 0.0f,          1280, 720, 1280, 720 },  // fills the display
+            { 16.0f / 9.0f,  1280, 720, 1280, 720 },
+            { 9.0f / 16.0f,  1280, 720,  405, 720 },  // vertical inside a wide window
+            { 1.0f,          1280, 720,  720, 720 },
+            { 2.39f,         1280, 720, 1280, 536 },  // cinema inside 16:9
+            { 16.0f / 9.0f,   720, 1280, 720, 405 },  // wide inside a tall window
+        };
+        for (const auto& c : cases)
+        {
+            NSString* error = nil;
+            FSRenderer* renderer = [[FSRenderer alloc] initWithDevice:device error:&error];
+            const float aspect = c.aspect;
+            [renderer setSource:[aspect]
+            {
+                fotosynth::FrameInputs inputs;
+                inputs.aspect = aspect;
+                return inputs;
+            }];
+            [renderer renderFrameWithDelta:1.0f / 60.0f displayWidth:c.displayWidth displayHeight:c.displayHeight];
+            NSUInteger w = 0, h = 0;
+            [renderer copyOutputPixelsWidth:&w height:&h];
+            const bool ok = w == c.expectWidth && h == c.expectHeight;
+            printf("%s  frame shape %.3f in a %lux%lu display draws %lux%lu\n", ok ? "ok  " : "FAIL", (double) c.aspect,
+                   (unsigned long) c.displayWidth, (unsigned long) c.displayHeight, (unsigned long) w, (unsigned long) h);
+            if (! ok)
+                ++failures;
+        }
+
         return failures == 0 ? 0 : 1;
     }
 }

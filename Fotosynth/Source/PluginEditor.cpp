@@ -5,6 +5,7 @@
 
 #include "PluginEditor.h"
 #include "Parameters.h"
+#include "Render/Frames.h"
 
 namespace fotosynth
 {
@@ -17,7 +18,7 @@ namespace fotosynth
     }
 
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
-        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets)
+        : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets, p.customAspect)
     {
 
         setOpaque(true);
@@ -53,7 +54,7 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 780, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
+        const int minWidth = 900, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
         int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
@@ -84,8 +85,10 @@ namespace fotosynth
        #endif
     }
 
-    FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters, PresetManager& presetManager)
-        : presets(presetManager)
+    FotosynthEditor::ControlsStrip::ControlsStrip(juce::AudioProcessorValueTreeState& parameters,
+                                                  PresetManager& presetManager,
+                                                  std::atomic<float>& customAspectValue)
+        : presets(presetManager), customAspect(customAspectValue), state(parameters)
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
@@ -182,6 +185,19 @@ namespace fotosynth
         };
         setUpMenu(sceneMenu, ParamID::scene, "Scene");
         setUpMenu(paletteMenu, ParamID::palette, "Palette");
+
+        // The frame menu sits in the preset row, so it has no label of its own.
+        setUpMenu(frameMenu, ParamID::frame, "Frame");
+        frameMenu.box.setTooltip("The picture's shape. Window fills whatever it is shown in.");
+        frameMenu.box.onChange = [this] { showCustomAspect(); };
+
+        customAspectEditor.setTooltip("A custom shape as width:height, for example 3:2 or 2.2:1");
+        customAspectEditor.setJustification(juce::Justification::centred);
+        customAspectEditor.onReturnKey = [this] { commitCustomAspect(); };
+        customAspectEditor.onFocusLost = [this] { commitCustomAspect(); };
+        customAspectEditor.onEscapeKey = [this] { showCustomAspect(); };
+        addChildComponent(customAspectEditor);
+        showCustomAspect();
 
         rebuildPresetMenu();
         refresh();
@@ -280,6 +296,31 @@ namespace fotosynth
         refresh();
     }
 
+    /// Shows the custom ratio box only while the Custom frame is chosen.
+    void FotosynthEditor::ControlsStrip::showCustomAspect()
+    {
+        const bool custom = frameMenu.box.getSelectedId() == numFrameShapes;
+        const float aspect = customAspect.load();
+        customAspectEditor.setText(aspect >= 1.0f ? juce::String(aspect, 2) + ":1" : "1:" + juce::String(1.0f / aspect, 2),
+                                   juce::dontSendNotification);
+        if (custom != customAspectEditor.isVisible())
+        {
+            customAspectEditor.setVisible(custom);
+            resized();
+        }
+    }
+
+    /// Reads "3:2", "3/2", "3x2" or "1.5" from the custom ratio box.
+    void FotosynthEditor::ControlsStrip::commitCustomAspect()
+    {
+        const auto text = customAspectEditor.getText().trim().replaceCharacters("/xX", ":::");
+        const auto first = text.upToFirstOccurrenceOf(":", false, false).getFloatValue();
+        const auto second = text.contains(":") ? text.fromFirstOccurrenceOf(":", false, false).getFloatValue() : 1.0f;
+        if (first > 0.0f && second > 0.0f)
+            customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, first / second));
+        showCustomAspect();
+    }
+
     void FotosynthEditor::ControlsStrip::refresh()
     {
         showCurrentPreset();
@@ -303,7 +344,7 @@ namespace fotosynth
         auto presetRow = area.removeFromTop(24);
         area.removeFromTop(10);
         presetLabel.setBounds(presetRow.removeFromLeft(46));
-        const auto nameArea = presetRow.removeFromLeft(juce::jmin(220, presetRow.getWidth() / 4));
+        const auto nameArea = presetRow.removeFromLeft(juce::jmin(200, presetRow.getWidth() / 5));
         presetBox.setBounds(nameArea);
         nameEditor.setBounds(nameArea);
         presetRow.removeFromLeft(8);
@@ -317,6 +358,14 @@ namespace fotosynth
         flashGuardButton.setBounds(presetRow.removeFromRight(112));
         presetRow.removeFromRight(8);
         outputButton.setBounds(presetRow.removeFromRight(66));
+        presetRow.removeFromRight(8);
+        if (customAspectEditor.isVisible())
+        {
+            customAspectEditor.setBounds(presetRow.removeFromRight(64));
+            presetRow.removeFromRight(4);
+        }
+        frameMenu.box.setBounds(presetRow.removeFromRight(92));
+        frameMenu.label.setBounds(presetRow.removeFromRight(40));
         messageLabel.setBounds(presetRow.reduced(10, 0));
 
         const int columns = knobs.size() + 2;

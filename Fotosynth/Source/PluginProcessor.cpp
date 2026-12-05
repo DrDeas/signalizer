@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Parameters.h"
+#include "Render/Frames.h"
 
 namespace fotosynth
 {
@@ -18,6 +19,7 @@ namespace fotosynth
         static const char* const ids[] = {
             ParamID::react, ParamID::brightness, ParamID::chaos, ParamID::trails, ParamID::heat,
             ParamID::vignette, ParamID::symmetry, ParamID::palette, ParamID::scene, ParamID::flashGuard,
+            ParamID::frame,
         };
         for (size_t i = 0; i < std::size(ids); ++i)
             lookValues[i] = parameters.getRawParameterValue(ids[i]);
@@ -44,6 +46,10 @@ namespace fotosynth
         inputs.palette = juce::roundToInt(lookValues[7]->load(relaxed));
         inputs.scene = juce::roundToInt(lookValues[8]->load(relaxed));
         inputs.flashGuard = lookValues[9]->load(relaxed) >= 0.5f;
+
+        const int shape = juce::jlimit(0, numFrameShapes - 1, juce::roundToInt(lookValues[10]->load(relaxed)));
+        const float aspect = frameShapes[shape].aspect;
+        inputs.aspect = aspect < 0.0f ? juce::jlimit(minCustomAspect, maxCustomAspect, customAspect.load(relaxed)) : aspect;
         return inputs;
     }
 
@@ -166,6 +172,7 @@ namespace fotosynth
         state.setProperty("showAnalysis", showAnalysis.load(), nullptr);
         state.setProperty("showControls", showControls.load(), nullptr);
         state.setProperty("preset", presets.currentName(), nullptr);
+        state.setProperty("customAspect", customAspect.load(), nullptr);
         if (auto xml = state.createXml())
             copyXmlToBinary(*xml, destData);
     }
@@ -183,6 +190,7 @@ namespace fotosynth
                 showControls.store((bool) state.getProperty("showControls", true));
                 parameters.replaceState(state);
                 presets.setCurrentName(state.getProperty("preset", "").toString());
+                customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, (float) state.getProperty("customAspect", 1.5)));
             }
         }
     }

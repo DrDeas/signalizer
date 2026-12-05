@@ -4,6 +4,7 @@
 */
 
 #include "Parameters.h"
+#include "Render/Frames.h"
 #include "Render/Palettes.h"
 #include "Render/Scenes.h"
 
@@ -54,6 +55,13 @@ namespace fotosynth
         // On by default. Presets never change it.
         layout.add(std::make_unique<juce::AudioParameterBool>(
             juce::ParameterID { ParamID::flashGuard, 1 }, "Flash Guard", true));
+
+        // The picture's shape. Like the flash guard, presets leave it alone.
+        juce::StringArray frameNames;
+        for (const auto& shape : frameShapes)
+            frameNames.add(shape.name);
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParamID::frame, 1 }, "Frame", frameNames, 0));
 
         return layout;
     }

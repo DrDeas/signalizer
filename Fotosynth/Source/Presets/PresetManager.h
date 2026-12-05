@@ -3,7 +3,8 @@
     Copyright (C) 2026 Eldrin. Licensed under GPLv3 or later.
 
     Presets: named looks. A preset holds the value of every look parameter
-    (not the flash guard, which is a safety setting, and not window layout).
+    (not the flash guard or the frame shape, which are session settings, and
+    not window layout).
     Factory presets are built in; the user's own are small XML files in
     ~/Library/Application Support/Fotosynth/Presets. Use from the message
     thread only.

@@ -28,6 +28,7 @@ namespace fotosynth
         inline constexpr const char* palette = "palette";
         inline constexpr const char* scene = "scene";
         inline constexpr const char* flashGuard = "flashGuard";
+        inline constexpr const char* frame = "frame";
     }
 
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

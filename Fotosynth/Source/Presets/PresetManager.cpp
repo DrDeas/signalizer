@@ -65,7 +65,8 @@ namespace fotosynth
 
     bool PresetManager::isLookParameter(const juce::String& id)
     {
-        return id != ParamID::flashGuard;
+        // The flash guard and the frame shape are session settings, not part of a look.
+        return id != ParamID::flashGuard && id != ParamID::frame;
     }
 
     juce::StringArray PresetManager::factoryNames() const

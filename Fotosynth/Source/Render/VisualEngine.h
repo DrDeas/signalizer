@@ -41,7 +41,7 @@ namespace fotosynth
         void releaseView(void* view);
 
         /// The separate output window: visuals only, for a second screen.
-        /// Double-click it for full screen.
+        /// Double-click it, or press F, to fill the screen; Esc returns.
         void setOutputWindowVisible(bool shouldBeVisible, const std::string& title);
         bool isOutputWindowVisible() const;
 

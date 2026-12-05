@@ -190,8 +190,18 @@ namespace
     return [_device newTextureWithDescriptor:descriptor];
 }
 
-+ (CGSize)renderSizeForDisplaySize:(CGSize)size
++ (CGSize)renderSizeForDisplaySize:(CGSize)size aspect:(float)aspect
 {
+    if (aspect > 0.0f)
+    {
+        // The largest frame of the wanted shape that fits inside the display.
+        const double displayAspect = size.width / std::max(1.0, size.height);
+        if (displayAspect > aspect)
+            size.width = size.height * aspect;
+        else
+            size.height = size.width / aspect;
+    }
+
     const double pixels = std::max(1.0, size.width * size.height);
     const double scale = std::min(1.0, std::sqrt(maxRenderPixels / pixels));
     return CGSizeMake(std::max(16.0, std::round(size.width * scale)), std::max(16.0, std::round(size.height * scale)));
@@ -260,15 +270,17 @@ namespace
     [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
 }
 
-- (void)renderFrameWithDelta:(float)dt width:(NSUInteger)width height:(NSUInteger)height
+- (void)renderFrameWithDelta:(float)dt displayWidth:(NSUInteger)width displayHeight:(NSUInteger)height
 {
-    [self prepareTexturesWidth:width height:height];
-    dt = std::min(0.1f, std::max(0.0f, dt));
-    _time += dt;
-
     fotosynth::FrameInputs inputs;
     if (_source)
         inputs = _source();
+
+    const CGSize size = [FSRenderer renderSizeForDisplaySize:CGSizeMake((CGFloat) width, (CGFloat) height)
+                                                      aspect:inputs.aspect];
+    [self prepareTexturesWidth:(NSUInteger) size.width height:(NSUInteger) size.height];
+    dt = std::min(0.1f, std::max(0.0f, dt));
+    _time += dt;
 
     // Ease toward the incoming values so the picture swells, not flickers.
     const float target = clamp01(inputs.level);

@@ -80,6 +80,9 @@ namespace fotosynth
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 
+        /// The Custom frame's width over height. Saved with the session.
+        std::atomic<float> customAspect { 1.5f };
+
         /// Everything the picture needs for one frame. Message thread.
         FrameInputs currentFrameInputs() const;
 
@@ -95,7 +98,7 @@ namespace fotosynth
 
         Analyzer analyzer;
 
-        std::atomic<float>* lookValues[10] = {};
+        std::atomic<float>* lookValues[11] = {};
 
        #if JUCE_MAC
         std::unique_ptr<VisualEngine> engine;

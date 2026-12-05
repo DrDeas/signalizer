@@ -28,6 +28,7 @@ namespace fotosynth
         int scene = 0;           ///< index into `scenes`
         unsigned int accents = 0; ///< running count of accents
         bool flashGuard = true;  ///< limit flashes to three a second
+        float aspect = 0.0f;     ///< the picture's width over height; 0 fills the display
     };
 
     /// Counters the status line shows, so problems can be reported precisely.

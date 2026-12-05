@@ -42,7 +42,7 @@ namespace fotosynth
         class ControlsStrip final : public juce::Component
         {
         public:
-            ControlsStrip(juce::AudioProcessorValueTreeState&, PresetManager&);
+            ControlsStrip(juce::AudioProcessorValueTreeState&, PresetManager&, std::atomic<float>& customAspect);
             void paint(juce::Graphics&) override;
             void resized() override;
 
@@ -74,7 +74,12 @@ namespace fotosynth
             void endNaming(bool save);
             void deleteClicked();
 
+            void showCustomAspect();
+            void commitCustomAspect();
+
             PresetManager& presets;
+            std::atomic<float>& customAspect;
+            juce::AudioProcessorValueTreeState& state;
 
             juce::Label presetLabel, messageLabel;
             juce::ComboBox presetBox;
@@ -88,7 +93,8 @@ namespace fotosynth
             int deleteArmedTicks = 0, messageTicks = 0;
 
             juce::OwnedArray<Knob> knobs;
-            Menu sceneMenu, paletteMenu;
+            Menu sceneMenu, paletteMenu, frameMenu;
+            juce::TextEditor customAspectEditor;
         };
 
         void timerCallback() override;

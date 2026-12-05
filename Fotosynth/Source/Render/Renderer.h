@@ -27,12 +27,15 @@
 /// Called once per frame for the current audio readings and control values.
 - (void)setSource:(std::function<fotosynth::FrameInputs()>)source;
 
-/// The largest size the picture is drawn at for a display of `size` pixels:
-/// the same size up to about 2560 x 1440, the same shape beyond that.
-+ (CGSize)renderSizeForDisplaySize:(CGSize)size;
+/// The size the picture is drawn at for a display of `size` pixels. With
+/// an aspect (width over height) the picture is the largest of that shape
+/// that fits the display; with 0 it fills the display. Either way it is
+/// capped at about 2560 x 1440 pixels, keeping its shape.
++ (CGSize)renderSizeForDisplaySize:(CGSize)size aspect:(float)aspect;
 
-/// Advances the picture by `dt` seconds and draws it at the given pixel size.
-- (void)renderFrameWithDelta:(float)dt width:(NSUInteger)width height:(NSUInteger)height;
+/// Advances the picture by `dt` seconds and draws it for a display of the
+/// given pixel size, in the shape the current settings ask for.
+- (void)renderFrameWithDelta:(float)dt displayWidth:(NSUInteger)width displayHeight:(NSUInteger)height;
 
 /// Draws the finished picture into `pass`, whose target is `targetSize`
 /// pixels, fitted inside it with black bars if the shapes differ.

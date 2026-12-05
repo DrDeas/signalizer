@@ -13,8 +13,20 @@
 
 #include <algorithm>
 
-/// A view in the output window: double-click, or F, toggles full screen; Esc leaves it.
+/// The output window. Borderless windows refuse keyboard focus unless told
+/// otherwise, and this one is borderless while it fills the screen.
+@interface FSOutputWindow : NSWindow
+@end
+
+@implementation FSOutputWindow
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+@end
+
+/// The view in the output window: double-click, or F, fills the screen; Esc leaves.
 @interface FSOutputView : MTKView
+@property (nonatomic, copy) void (^toggleFillScreen)(void);
+@property (nonatomic, copy) BOOL (^isFillingScreen)(void);
 @end
 
 @implementation FSOutputView
@@ -22,8 +34,8 @@
 
 - (void)mouseDown:(NSEvent*)event
 {
-    if (event.clickCount == 2)
-        [self.window toggleFullScreen:nil];
+    if (event.clickCount == 2 && self.toggleFillScreen != nil)
+        self.toggleFillScreen();
     else
         [super mouseDown:event];
 }
@@ -31,9 +43,10 @@
 - (void)keyDown:(NSEvent*)event
 {
     NSString* keys = event.charactersIgnoringModifiers.lowercaseString;
-    const bool fullScreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    if ([keys isEqualToString:@"f"] || (event.keyCode == 53 && fullScreen)) // 53 is Esc
-        [self.window toggleFullScreen:nil];
+    const BOOL filling = self.isFillingScreen != nil && self.isFillingScreen();
+    const BOOL escape = event.keyCode == 53;
+    if (self.toggleFillScreen != nil && ([keys isEqualToString:@"f"] || (escape && filling)))
+        self.toggleFillScreen();
     else
         [super keyDown:event];
 }
@@ -47,6 +60,8 @@
 - (void)forgetView:(MTKView*)view;
 - (void)setOutputWindowVisible:(BOOL)visible title:(NSString*)title;
 - (BOOL)outputWindowVisible;
+- (BOOL)fillingScreen;
+- (void)toggleFillScreen;
 - (void)shutDown;
 @end
 
@@ -54,8 +69,11 @@
 {
     FSRenderer* _renderer;
     NSMutableArray<MTKView*>* _views; // the editor's views, newest last
-    NSWindow* _outputWindow;
-    MTKView* _outputView;
+    FSOutputWindow* _outputWindow;
+    FSOutputView* _outputView;
+    BOOL _fillingScreen;
+    NSRect _windowedFrame;
+    NSString* _outputTitle;
     CFTimeInterval _lastRender;
     CFTimeInterval _lastResize;
 }
@@ -109,12 +127,49 @@
     return _outputWindow != nil && _outputWindow.visible;
 }
 
+/// Fills the screen the output window is on, or returns it to a normal
+/// window. This does not use the system's full-screen mode, which a plugin's
+/// window cannot enter inside some hosts: the window drops its frame and
+/// covers the screen, menu bar and all.
+- (void)toggleFillScreen
+{
+    if (_outputWindow == nil)
+        return;
+
+    static const NSWindowStyleMask windowedStyle =
+        NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable;
+
+    if (! _fillingScreen)
+    {
+        NSScreen* screen = _outputWindow.screen != nil ? _outputWindow.screen : NSScreen.mainScreen;
+        _windowedFrame = _outputWindow.frame;
+        _outputWindow.styleMask = NSWindowStyleMaskBorderless;
+        _outputWindow.level = NSMainMenuWindowLevel + 1;
+        [_outputWindow setFrame:screen.frame display:YES];
+        _fillingScreen = YES;
+        [NSCursor setHiddenUntilMouseMoves:YES];
+    }
+    else
+    {
+        _outputWindow.styleMask = windowedStyle;
+        _outputWindow.level = NSNormalWindowLevel;
+        _outputWindow.title = _outputTitle != nil ? _outputTitle : @"";
+        [_outputWindow setFrame:_windowedFrame display:YES];
+        _fillingScreen = NO;
+    }
+
+    [_outputWindow makeKeyAndOrderFront:nil];
+    [_outputWindow makeFirstResponder:_outputView];
+}
+
 - (void)setOutputWindowVisible:(BOOL)visible title:(NSString*)title
 {
     if (! visible)
     {
         if (_outputWindow != nil)
         {
+            if (_fillingScreen)
+                [self toggleFillScreen];
             _outputView.paused = YES;
             [_outputWindow orderOut:nil];
         }
@@ -124,25 +179,36 @@
     if (_outputWindow == nil)
     {
         const NSRect frame = NSMakeRect(0, 0, 960, 540);
-        _outputWindow = [[NSWindow alloc] initWithContentRect:frame
-                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                                                              | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
-                                                      backing:NSBackingStoreBuffered
-                                                        defer:NO];
+        _outputWindow = [[FSOutputWindow alloc] initWithContentRect:frame
+                                                          styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                                    | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
+                                                            backing:NSBackingStoreBuffered
+                                                              defer:NO];
         _outputWindow.releasedWhenClosed = NO;
-        _outputWindow.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+        _outputWindow.hidesOnDeactivate = NO;
         _outputWindow.backgroundColor = NSColor.blackColor;
         _outputWindow.contentMinSize = NSMakeSize(320, 180);
-        _outputView = [self makeViewOfClass:[FSOutputView class] frame:frame];
+        _outputView = (FSOutputView*) [self makeViewOfClass:[FSOutputView class] frame:frame];
         _outputView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+
+        __weak FSDisplays* weakSelf = self;
+        _outputView.toggleFillScreen = ^{ [weakSelf toggleFillScreen]; };
+        _outputView.isFillingScreen = ^BOOL { return [weakSelf fillingScreen]; };
+
         _outputWindow.contentView = _outputView;
         [_outputWindow center];
     }
 
+    _outputTitle = [title copy];
     _outputWindow.title = title;
     _outputView.paused = NO;
     [_outputWindow makeKeyAndOrderFront:nil];
     [_outputWindow makeFirstResponder:_outputView];
+}
+
+- (BOOL)fillingScreen
+{
+    return _fillingScreen;
 }
 
 /// The display that decides the picture's size: the output window while it
@@ -178,9 +244,10 @@
         CGSize displaySize = primary != nil ? primary.drawableSize : view.drawableSize;
         if (displaySize.width < 1.0 || displaySize.height < 1.0)
             displaySize = CGSizeMake(1280, 720);
-        const CGSize size = [FSRenderer renderSizeForDisplaySize:displaySize];
         const float dt = _lastRender == 0.0 ? 1.0f / 60.0f : (float) (now - _lastRender);
-        [_renderer renderFrameWithDelta:dt width:(NSUInteger) size.width height:(NSUInteger) size.height];
+        [_renderer renderFrameWithDelta:dt
+                           displayWidth:(NSUInteger) displaySize.width
+                          displayHeight:(NSUInteger) displaySize.height];
         [_renderer noteFramePresented:now];
         _lastRender = now;
     }

@@ -28,7 +28,10 @@ Randomize picks a fresh scene, palette and settings; Back returns to the look
 before it. Output opens a separate window with the picture only, for a second
 screen, which keeps running when the plugin window is closed.
 
-Host parameters: Scene, React, Chaos, Trails, Heat, Brightness, Symmetry,
+Frame sets the picture's shape whatever window it is shown in: Window (fills
+it), 16:9, 9:16, 4:3, 1:1, 4:5, 2.39:1, or Custom with any width:height.
+
+Host parameters: Frame, Scene, React, Chaos, Trails, Heat, Brightness, Symmetry,
 Vignette, Palette, Flash Guard. The words at the right of the status line show or hide the
 controls strip and the analysis strip.
 
@@ -55,6 +58,7 @@ only targets this Mac's processor.
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/Renderer.*` - the Metal renderer: owns the picture, tied to no window
 - `Source/Render/VisualEngine.*` - the renderer plus its views and the output window, behind a plain C++ interface
+- `Source/Render/Frames.h` - the frame shapes
 - `Source/Render/FrameInputs.h` - what the renderer is told each frame
 - `Source/Render/Shaders.h` - the shader source, one function per pass
 - `Source/Render/Scenes.h` - the list of scenes
