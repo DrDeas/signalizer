@@ -40,7 +40,8 @@ struct Uniforms
     float level;
     float4 palette[5];  // background, shadow, mid, accent, glow (linear RGB)
     float2 blurStep;    // blur passes: one texel along the blur direction
-    float2 padding;
+    float morph;        // rises by one, smoothly, on each accent
+    float accent;       // 1 on an accent, fading over about a second
 };
 
 struct VertexOut
@@ -94,9 +95,34 @@ static float fbm(float2 p)
     return sum;
 }
 
-// ---- Scene: ink. Folding, domain-warped smoke. -------------------------
+// Shared helpers for the scenes.
 
-static float4 scenePass(float2 uv, Uniforms u)
+static float wrap(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+static float2 rotate2(float2 p, float angle)
+{
+    float c = cos(angle);
+    float s = sin(angle);
+    return float2(c * p.x - s * p.y, s * p.x + c * p.y);
+}
+
+// The palette as one gradient: 0 is the background, 1 is the glow.
+static float3 ramp(Uniforms u, float t)
+{
+    t = clamp(t, 0.0, 1.0) * 4.0;
+    float3 c = mix(u.palette[0].rgb, u.palette[1].rgb, clamp(t, 0.0, 1.0));
+    c = mix(c, u.palette[2].rgb, clamp(t - 1.0, 0.0, 1.0));
+    c = mix(c, u.palette[3].rgb, clamp(t - 2.0, 0.0, 1.0));
+    c = mix(c, u.palette[4].rgb, clamp(t - 3.0, 0.0, 1.0));
+    return c;
+}
+
+// ---- Scene: Drift. Folding, domain-warped smoke. ------------------------
+
+static float4 sceneDrift(float2 uv, Uniforms u)
 {
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
     float2 p = (uv - 0.5) * float2(aspect, 1.0) * 3.0;
@@ -128,6 +154,207 @@ static float4 scenePass(float2 uv, Uniforms u)
     colour += glow * sparks * 0.9;
     colour += glow * crest * (0.04 + 0.55 * u.heat + (1.0 + 1.4 * u.heat) * u.kick * u.react);
 
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Monolith. A folded crystal the camera circles. --------------
+
+static float monolithMap(float3 p, float fold)
+{
+    float scale = 1.0;
+    for (int i = 0; i < 7; ++i)
+    {
+        p = abs(p);
+        if (p.x < p.y) { p.xy = p.yx; }
+        if (p.x < p.z) { p.xz = p.zx; }
+        if (p.y < p.z) { p.yz = p.zy; }
+        p.xy = rotate2(p.xy, fold);
+        p = p * 2.0 - float3(1.55, 0.95, 0.45);
+        scale *= 2.0;
+    }
+    return (length(p) - 1.3) / scale;
+}
+
+// Where along the palette a point on the surface falls.
+static float monolithTint(float3 p, float fold)
+{
+    float nearest = 10.0;
+    for (int i = 0; i < 7; ++i)
+    {
+        p = abs(p);
+        if (p.x < p.y) { p.xy = p.yx; }
+        if (p.x < p.z) { p.xz = p.zx; }
+        if (p.y < p.z) { p.yz = p.zy; }
+        p.xy = rotate2(p.xy, fold);
+        p = p * 2.0 - float3(1.55, 0.95, 0.45);
+        nearest = min(nearest, length(p) * 0.35);
+    }
+    return clamp(nearest, 0.0, 1.0);
+}
+
+static float4 sceneMonolith(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = (uv - 0.5) * float2(aspect, 1.0);
+
+    // Each accent eases the fold to a new angle, regrowing the crystal.
+    float fold = 0.35 + 0.30 * sin(u.morph * 1.9) + 0.25 * (u.chaos - 0.5) + 0.03 * u.bass * u.react;
+
+    float orbit = u.flow * 0.12;
+    float distance = 4.6 - 0.30 * u.bass * u.react;
+    float3 eye = float3(sin(orbit) * distance, 0.9 * sin(orbit * 0.6), cos(orbit) * distance);
+    float3 forward = normalize(-eye);
+    float3 right = normalize(cross(float3(0.0, 1.0, 0.0), forward));
+    float3 up = cross(forward, right);
+    float3 ray = normalize(forward * 1.5 + right * screen.x + up * screen.y);
+
+    float travelled = 0.0;
+    float halo = 0.0;
+    float steps = 0.0;
+    bool hit = false;
+    for (int i = 0; i < 80; ++i)
+    {
+        float d = monolithMap(eye + ray * travelled, fold);
+        halo += 0.004 / (0.02 + d * d * 60.0);
+        if (d < 0.0012 * travelled)
+        {
+            hit = true;
+            break;
+        }
+        travelled += d * 0.9;
+        steps += 1.0;
+        if (travelled > 9.0)
+        {
+            break;
+        }
+    }
+
+    float3 glow = u.palette[4].rgb;
+    float3 colour = u.palette[0].rgb * (1.0 - 0.5 * length(screen)) + u.palette[1].rgb * 0.25 * max(0.0, 0.6 - length(screen));
+
+    if (hit)
+    {
+        float3 p = eye + ray * travelled;
+        float e = 0.0015 * travelled;
+        float3 normal = normalize(float3(
+            monolithMap(p + float3(e, 0.0, 0.0), fold) - monolithMap(p - float3(e, 0.0, 0.0), fold),
+            monolithMap(p + float3(0.0, e, 0.0), fold) - monolithMap(p - float3(0.0, e, 0.0), fold),
+            monolithMap(p + float3(0.0, 0.0, e), fold) - monolithMap(p - float3(0.0, 0.0, e), fold)));
+
+        float3 light = normalize(float3(0.6, 0.8, -0.4));
+        float diffuse = max(dot(normal, light), 0.0);
+        float rim = pow(1.0 - max(dot(normal, -ray), 0.0), 3.0);
+        float occlusion = 1.0 - steps / 80.0;
+        occlusion = occlusion * occlusion;
+
+        float tint = monolithTint(p, fold);
+        float3 surface = ramp(u, 0.25 + 0.6 * tint);
+        colour = surface * (0.06 + 0.80 * diffuse) * occlusion;
+        colour += u.palette[3].rgb * rim * (0.35 + 0.65 * u.mid) * occlusion;
+
+        // Kicks light the crevices; the highs glint on the edges.
+        colour += glow * (1.0 - occlusion) * (0.04 + 1.4 * u.kick * u.react);
+        colour += glow * rim * rim * u.high * u.react * 0.8;
+        colour = mix(colour, u.palette[0].rgb, clamp(travelled / 9.0, 0.0, 1.0) * 0.6);
+    }
+
+    // A haze of light around the structure, stronger with heat and on kicks.
+    colour += u.palette[2].rgb * halo * (0.04 + 0.30 * u.heat + 0.50 * u.kick * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Conduit. An endless tunnel of lit rings. --------------------
+
+static float4 sceneConduit(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+
+    // The tunnel's centre wanders a little, more with chaos.
+    p += 0.10 * u.chaos * float2(sin(u.flow * 0.31), cos(u.flow * 0.23));
+
+    float radius = max(length(p), 0.0005);
+    float depth = 0.35 / radius;
+    float travel = depth + u.flow * 0.9;
+    float angle = atan2(p.y, p.x) / 6.28318530718 + 0.5;
+    angle += (0.05 + 0.25 * u.chaos) * depth * sin(u.flow * 0.11);
+
+    // Rings along the tunnel, split into panels around it. Each accent
+    // re-divides the panels.
+    float ring = floor(travel * 3.0);
+    float along = fract(travel * 3.0);
+    float panels = 8.0 + 4.0 * floor(wrap(u.morph + 0.5, 4.0));
+    float panel = floor(wrap(angle + ring * 0.07, 1.0) * panels);
+    float around = fract(wrap(angle + ring * 0.07, 1.0) * panels);
+
+    float cell = hash21(float2(ring, panel));
+    float edge = smoothstep(0.0, 0.06, along) * smoothstep(1.0, 0.90, along)
+               * smoothstep(0.0, 0.05, around) * smoothstep(1.0, 0.95, around);
+
+    float3 colour = ramp(u, 0.10 + 0.45 * cell) * edge * (0.30 + 0.50 * cell);
+
+    // Some panels are lamps: the mids set how many are lit, the highs make them flicker.
+    float lamp = step(1.0 - (0.06 + 0.22 * u.mid * u.react), hash21(float2(panel, ring) + 3.7));
+    float flicker = 0.6 + 0.4 * sin(u.time * 20.0 * hash21(float2(ring, panel) + 9.1)) * u.high;
+    colour += u.palette[3].rgb * lamp * edge * flicker * 1.1;
+
+    // The seams between rings glow, and each kick sends a front of light away down the tunnel.
+    float seam = 1.0 - smoothstep(0.0, 0.10, along);
+    float front = exp(-abs(depth - (1.0 - u.kick) * 9.0) * 2.0) * u.kick * u.react;
+    float3 glow = u.palette[4].rgb;
+    colour += glow * seam * edge * (0.10 + 0.5 * u.bass * u.react);
+    colour += glow * front * (0.12 + 1.3 * edge);
+
+    // Far away the tunnel fades into the background, around a soft light at the end.
+    float fog = exp(-depth * 0.22);
+    colour = mix(u.palette[0].rgb, colour, fog);
+    // The nearest rings, at the edge of the picture, fall into shadow.
+    colour *= smoothstep(0.15, 1.1, depth);
+    colour += u.palette[2].rgb * (1.0 - fog) * exp(-radius * 9.0) * (0.5 + 1.0 * u.bass * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Resonance. Sand gathering on a vibrating plate. --------------
+
+// The figure a square plate makes for one pair of mode numbers.
+static float plateFigure(float2 p, float index)
+{
+    float n = 1.0 + wrap(index * 2.0 + 1.0, 5.0);
+    float m = n + 1.0 + wrap(index * 3.0, 4.0);
+    float pi = 3.14159265359;
+    return cos(n * pi * p.x) * cos(m * pi * p.y) - cos(m * pi * p.x) * cos(n * pi * p.y);
+}
+
+static float4 sceneResonance(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * 2.0;
+
+    // Each accent moves the plate on to its next figure; the sand flows
+    // from one to the other as the morph value passes between whole numbers.
+    float index = floor(u.morph);
+    float blend = smoothstep(0.0, 1.0, fract(u.morph));
+    float figure = mix(plateFigure(p, index), plateFigure(p, index + 1.0), blend);
+
+    // A kick tosses the sand off the lines for a moment; chaos keeps it restless.
+    float toss = (0.5 * u.kick * u.react + 0.10 * u.chaos) * (valueNoise(p * 9.0 + u.flow * 2.0) - 0.5);
+    float distance = abs(figure + toss);
+
+    // Sand settles where the plate is still. The bass widens the lines.
+    float width = 0.05 + 0.10 * u.bass * u.react + 0.04 * u.chaos;
+    float settled = smoothstep(width, 0.0, distance);
+    float nearby = smoothstep(width * 5.0, 0.0, distance);
+
+    // Individual grains: a fine grid, each cell with its own brightness.
+    float2 grid = uv * u.resolution / 2.0;
+    float grain = hash21(floor(grid));
+    float twinkle = hash21(floor(grid) + floor(u.time * 12.0));
+    float sand = settled * step(0.25, grain) * (0.45 + 0.55 * grain) + nearby * 0.5 * step(0.86, grain);
+
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.25 * nearby;
+    colour += ramp(u, 0.45 + 0.4 * grain) * sand;
+    colour += u.palette[4].rgb * settled * step(0.93, twinkle) * u.high * u.react * 2.0;
+    colour += u.palette[4].rgb * settled * (0.05 + 0.9 * u.kick * u.react) * grain;
     return float4(colour, 1.0);
 }
 
@@ -219,9 +446,24 @@ static float4 outputPass(float2 uv, Uniforms u, texture2d<float> picture, sample
 
 // PORTABLE-END
 
-fragment float4 fs_scene(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+fragment float4 fs_scene_drift(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
 {
-    return scenePass(in.uv, u);
+    return sceneDrift(in.uv, u);
+}
+
+fragment float4 fs_scene_monolith(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMonolith(in.uv, u);
+}
+
+fragment float4 fs_scene_conduit(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneConduit(in.uv, u);
+}
+
+fragment float4 fs_scene_resonance(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneResonance(in.uv, u);
 }
 
 fragment float4 fs_frame(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],

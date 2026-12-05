@@ -19,6 +19,7 @@
 
 #include "MetalView.h"
 #include "Palettes.h"
+#include "Scenes.h"
 #include "Shaders.h"
 
 #include <algorithm>
@@ -37,7 +38,8 @@ namespace
         float brightness, symmetry, vignette, level;
         float palette[5][4];
         float blurStep[2];
-        float padding[2];
+        float morph;
+        float accent;
     };
     static_assert(sizeof(Uniforms) == 160, "Uniforms must match the shader's layout");
 
@@ -80,7 +82,8 @@ namespace
 {
     id<MTLDevice> _device;
     id<MTLCommandQueue> _queue;
-    id<MTLRenderPipelineState> _scenePipeline, _framePipeline, _brightPipeline, _blurPipeline, _outputPipeline;
+    id<MTLRenderPipelineState> _scenePipelines[fotosynth::numScenes];
+    id<MTLRenderPipelineState> _framePipeline, _brightPipeline, _blurPipeline, _outputPipeline;
     id<MTLSamplerState> _sampler;
 
     id<MTLTexture> _sceneTexture;
@@ -96,6 +99,10 @@ namespace
     float _smoothedLevel, _bass, _mid, _high, _kickPulse, _flow;
     unsigned int _lastKicks;
     bool _haveKickCount;
+
+    unsigned int _lastAccents;
+    bool _haveAccentCount;
+    float _morph, _morphTarget, _accentPulse;
 
     float _palette[5][4];
     bool _havePalette;
@@ -139,12 +146,18 @@ namespace
         return nil;
     }
 
-    _scenePipeline = [self pipelineWithLibrary:library fragment:@"fs_scene" format:workingFormat error:error];
+    for (int i = 0; i < fotosynth::numScenes; ++i)
+    {
+        NSString* fragment = [NSString stringWithUTF8String:fotosynth::scenes[i].fragment];
+        _scenePipelines[i] = [self pipelineWithLibrary:library fragment:fragment format:workingFormat error:error];
+        if (_scenePipelines[i] == nil)
+            return nil;
+    }
     _framePipeline = [self pipelineWithLibrary:library fragment:@"fs_frame" format:workingFormat error:error];
     _brightPipeline = [self pipelineWithLibrary:library fragment:@"fs_bright" format:workingFormat error:error];
     _blurPipeline = [self pipelineWithLibrary:library fragment:@"fs_blur" format:workingFormat error:error];
     _outputPipeline = [self pipelineWithLibrary:library fragment:@"fs_output" format:MTLPixelFormatBGRA8Unorm error:error];
-    if (_scenePipeline == nil || _framePipeline == nil || _brightPipeline == nil || _blurPipeline == nil || _outputPipeline == nil)
+    if (_framePipeline == nil || _brightPipeline == nil || _blurPipeline == nil || _outputPipeline == nil)
         return nil;
 
     MTLSamplerDescriptor* sampler = [MTLSamplerDescriptor new];
@@ -282,6 +295,18 @@ namespace
     _haveKickCount = true;
     _kickPulse *= std::exp(-7.0f * dt);
 
+    // Each accent moves the scenes' "morph" value on by one, eased over
+    // about a second, and sets a slower pulse.
+    if (_haveAccentCount && inputs.accents != _lastAccents)
+    {
+        _morphTarget += 1.0f;
+        _accentPulse = 1.0f;
+    }
+    _lastAccents = inputs.accents;
+    _haveAccentCount = true;
+    _morph += (_morphTarget - _morph) * (1.0f - std::exp(-2.5f * dt));
+    _accentPulse *= std::exp(-1.5f * dt);
+
     // Motion runs on its own clock, which the mids push forward and a kick nudges.
     const float react = clamp01(inputs.react);
     _flow += dt * (0.6f + (2.2f * _mid + 1.5f * _kickPulse) * react);
@@ -319,6 +344,8 @@ namespace
     uniforms.symmetry = (float) std::min(12, std::max(0, inputs.symmetry));
     uniforms.vignette = clamp01(inputs.vignette);
     uniforms.level = _smoothedLevel;
+    uniforms.morph = _morph;
+    uniforms.accent = _accentPulse;
     std::copy(&_palette[0][0], &_palette[0][0] + 20, &uniforms.palette[0][0]);
 
     id<MTLCommandBuffer> commandBuffer = [_queue commandBuffer];
@@ -326,7 +353,8 @@ namespace
     id<MTLTexture> previous = _accum[_accumIndex];
     id<MTLTexture> picture = _accum[1 - _accumIndex];
 
-    [self runPass:_scenePipeline on:commandBuffer target:_sceneTexture uniforms:uniforms textureA:nil textureB:nil];
+    const int scene = std::min(std::max(inputs.scene, 0), fotosynth::numScenes - 1);
+    [self runPass:_scenePipelines[scene] on:commandBuffer target:_sceneTexture uniforms:uniforms textureA:nil textureB:nil];
     [self runPass:_framePipeline on:commandBuffer target:picture uniforms:uniforms textureA:_sceneTexture textureB:previous];
     [self runPass:_brightPipeline on:commandBuffer target:_bloom[0] uniforms:uniforms textureA:picture textureB:nil];
 

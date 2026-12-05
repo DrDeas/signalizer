@@ -38,6 +38,7 @@ namespace fotosynth
             auto* vignette = parameters.getRawParameterValue(ParamID::vignette);
             auto* symmetry = parameters.getRawParameterValue(ParamID::symmetry);
             auto* palette = parameters.getRawParameterValue(ParamID::palette);
+            auto* scene = parameters.getRawParameterValue(ParamID::scene);
             metalView->setFrameSource([=]
             {
                 const auto relaxed = std::memory_order_relaxed;
@@ -56,6 +57,8 @@ namespace fotosynth
                 inputs.vignette = vignette->load(relaxed);
                 inputs.symmetry = juce::roundToInt(symmetry->load(relaxed));
                 inputs.palette = juce::roundToInt(palette->load(relaxed));
+                inputs.scene = juce::roundToInt(scene->load(relaxed));
+                inputs.accents = snapshot->accents.load(relaxed);
                 return inputs;
             });
             metalHost.setView(metalView->nativeView());
@@ -77,7 +80,7 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 560, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
+        const int minWidth = 640, minHeight = 270 + statusHeight + analysisHeight + controlsHeight;
         int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
@@ -138,11 +141,16 @@ namespace fotosynth
             knob->attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(parameters, id, knob->slider);
         }
 
-        styleLabel(paletteLabel, "Palette");
-        if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(ParamID::palette)))
-            paletteBox.addItemList(choice->choices, 1);
-        addAndMakeVisible(paletteBox);
-        paletteAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, ParamID::palette, paletteBox);
+        const auto setUpMenu = [this, &parameters, &styleLabel](Menu& menu, const char* id, const char* name)
+        {
+            styleLabel(menu.label, name);
+            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(id)))
+                menu.box.addItemList(choice->choices, 1);
+            addAndMakeVisible(menu.box);
+            menu.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, id, menu.box);
+        };
+        setUpMenu(sceneMenu, ParamID::scene, "Scene");
+        setUpMenu(paletteMenu, ParamID::palette, "Palette");
     }
 
     void FotosynthEditor::ControlsStrip::paint(juce::Graphics& g)
@@ -153,7 +161,7 @@ namespace fotosynth
     void FotosynthEditor::ControlsStrip::resized()
     {
         auto area = getLocalBounds().reduced(10, 8);
-        const int columns = knobs.size() + 1;
+        const int columns = knobs.size() + 2;
         constexpr int gap = 10;
         const int columnWidth = (area.getWidth() - gap * (columns - 1)) / columns;
 
@@ -164,9 +172,10 @@ namespace fotosynth
             label.setBounds(column.removeFromTop(16));
             control.setBounds(column.removeFromBottom(22));
         };
+        place(sceneMenu.label, sceneMenu.box);
         for (auto* knob : knobs)
             place(knob->label, knob->slider);
-        place(paletteLabel, paletteBox);
+        place(paletteMenu.label, paletteMenu.box);
     }
 
     FotosynthEditor::ResizeGrip::ResizeGrip(FotosynthEditor& e) : editor(e)

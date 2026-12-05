@@ -26,6 +26,7 @@ namespace fotosynth
         inline constexpr const char* symmetry = "symmetry";
         inline constexpr const char* vignette = "vignette";
         inline constexpr const char* palette = "palette";
+        inline constexpr const char* scene = "scene";
     }
 
     juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();

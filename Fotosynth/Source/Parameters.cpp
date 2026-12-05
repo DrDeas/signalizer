@@ -5,6 +5,7 @@
 
 #include "Parameters.h"
 #include "Render/Palettes.h"
+#include "Render/Scenes.h"
 
 namespace fotosynth
 {
@@ -43,6 +44,12 @@ namespace fotosynth
             paletteNames.add(palette.name);
         layout.add(std::make_unique<juce::AudioParameterChoice>(
             juce::ParameterID { ParamID::palette, 1 }, "Palette", paletteNames, 0));
+
+        juce::StringArray sceneNames;
+        for (const auto& scene : scenes)
+            sceneNames.add(scene.name);
+        layout.add(std::make_unique<juce::AudioParameterChoice>(
+            juce::ParameterID { ParamID::scene, 1 }, "Scene", sceneNames, 0));
 
         return layout;
     }

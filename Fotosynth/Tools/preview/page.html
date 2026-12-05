@@ -10,7 +10,7 @@ const num = (k, d) => q.has(k) ? parseFloat(q.get(k)) : d;
 const W = num('w', 960), H = num('h', 540), FRAMES = num('frames', 300);
 const P = { react: num('react', 0.5), chaos: num('chaos', 0.5), trails: num('trails', 0.3), heat: num('heat', 0.5),
             brightness: num('brightness', 0.5), symmetry: num('symmetry', 0), vignette: num('vignette', 0.3),
-            palette: num('palette', 0), silent: num('silent', 0) };
+            palette: num('palette', 0), silent: num('silent', 0), scene: num('scene', 0) };
 
 const canvas = document.getElementById('c'); canvas.width = W; canvas.height = H;
 const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true });
@@ -61,7 +61,7 @@ function run(name, dst, texA, texB, U) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fbo : null); gl.viewport(0, 0, dst ? dst.w : W, dst ? dst.h : H);
   const f = (n, v) => gl.uniform1f(gl.getUniformLocation(p, 'u.' + n), v);
   gl.uniform2f(gl.getUniformLocation(p, 'u.resolution'), W, H);
-  for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','level']) f(n, U[n]);
+  for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','level','morph','accent']) f(n, U[n]);
   pal.forEach((c, i) => gl.uniform4fv(gl.getUniformLocation(p, `u.palette[${i}]`), c));
   gl.uniform2f(gl.getUniformLocation(p, 'u.blurStep'), U.stepX || 0, U.stepY || 0);
   if (texA) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texA.tex); gl.uniform1i(gl.getUniformLocation(p, 'texA'), 0); }
@@ -70,23 +70,24 @@ function run(name, dst, texA, texB, U) {
 }
 
 // Synthetic audio: a kick every half second, hats between, a slow mid swell.
-let flow = 0, kick = 0, bass = 0, mid = 0, high = 0;
+let flow = 0, kick = 0, bass = 0, mid = 0, high = 0, morph = num('morph', 0), morphTarget = morph, accent = 0;
 const dt = 1 / 60;
 for (let i = 0; i < FRAMES; ++i) {
   const t = i * dt, beat = (t % 0.5) / 0.5;
   if (!P.silent) {
     if (Math.floor(t / 0.5) !== Math.floor((t - dt) / 0.5)) kick = 1;
+    if (Math.floor(t / 4) !== Math.floor((t - dt) / 4)) { morphTarget += 1; accent = 1; }
     bass = Math.max(bass * Math.exp(-dt * 9), beat < 0.08 ? 1 : 0.15);
     high = Math.max(high * Math.exp(-dt * 20), (beat > 0.5 && beat < 0.56) ? 0.8 : 0.1);
     mid = 0.45 + 0.3 * Math.sin(t * 0.7);
   }
-  kick *= Math.exp(-7 * dt);
+  kick *= Math.exp(-7 * dt); accent *= Math.exp(-1.5 * dt); morph += (morphTarget - morph) * (1 - Math.exp(-2.5 * dt));
   flow += dt * (0.6 + (2.2 * mid + 1.5 * kick) * P.react);
   const tau = 0.03 + 2.5 * P.trails * P.trails;
-  const U = { time: t, flow, bass, mid, high, kick, level: 0.5, react: P.react, chaos: P.chaos, heat: P.heat,
+  const U = { time: t, flow, bass, mid, high, kick, morph, accent, level: 0.5, react: P.react, chaos: P.chaos, heat: P.heat,
               brightness: P.brightness, symmetry: P.symmetry, vignette: P.vignette,
               trails: P.trails <= 0.001 ? 0 : Math.exp(-dt / tau) };
-  run('scene', scene, null, null, U);
+  run('scene' + Math.round(P.scene), scene, null, null, U);
   run('frame', accumB, scene, accumA, U); [accumA, accumB] = [accumB, accumA];
   run('bright', bloomA, accumA, null, U);
   run('blur', bloomB, bloomA, null, { ...U, stepX: 1 / BW, stepY: 0 });

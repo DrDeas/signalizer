@@ -36,13 +36,17 @@ in vec2 vUv;
 out vec4 fragColor;
 """ + to_glsl(portable)
 
+# Scenes.h names each scene's fragment function, e.g. fs_scene_drift, whose
+# portable body is sceneDrift.
+scene_names = re.findall(r'\{ "(\w+)",\s*"fs_scene_(\w+)" \}', (root / "Source/Render/Scenes.h").read_text())
 mains = {
-    "scene": "fragColor = scenePass(vUv, u);",
     "frame": "fragColor = framePass(vUv, u, texA, texB);",
     "bright": "fragColor = brightPass(vUv, u, texA);",
     "blur": "fragColor = blurPass(vUv, u, texA);",
     "output": "fragColor = outputPass(vUv, u, texA, texB);",
 }
+for index, (name, key) in enumerate(scene_names):
+    mains["scene%d" % index] = "fragColor = scene%s(vUv, u);" % key.capitalize()
 shaders = {k: prelude + "\nvoid main() { " + v + " }\n" for k, v in mains.items()}
 
 page = (Path(__file__).parent / "page.html").read_text()

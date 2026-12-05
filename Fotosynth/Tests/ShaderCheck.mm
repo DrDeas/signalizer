@@ -10,6 +10,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
+#include "../Source/Render/Scenes.h"
 #include "../Source/Render/Shaders.h"
 
 int main()
@@ -36,13 +37,14 @@ int main()
         printf("ok    shader source compiles\n");
 
         int failures = 0;
-        NSDictionary<NSString*, NSNumber*>* passes = @{
-            @"fs_scene": @(MTLPixelFormatRGBA16Float),
+        NSMutableDictionary<NSString*, NSNumber*>* passes = [@{
             @"fs_frame": @(MTLPixelFormatRGBA16Float),
             @"fs_bright": @(MTLPixelFormatRGBA16Float),
             @"fs_blur": @(MTLPixelFormatRGBA16Float),
             @"fs_output": @(MTLPixelFormatBGRA8Unorm),
-        };
+        } mutableCopy];
+        for (const auto& scene : fotosynth::scenes)
+            passes[[NSString stringWithUTF8String:scene.fragment]] = @(MTLPixelFormatRGBA16Float);
         for (NSString* name in passes)
         {
             MTLRenderPipelineDescriptor* descriptor = [MTLRenderPipelineDescriptor new];

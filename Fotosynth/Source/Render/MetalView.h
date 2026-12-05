@@ -30,6 +30,8 @@ namespace fotosynth
         float vignette = 0.3f;   ///< darkening toward the edges, 0..1
         int symmetry = 0;        ///< 0 off, 1 mirror, 2 quad, 3..12 kaleidoscope segments
         int palette = 0;         ///< index into `palettes`
+        int scene = 0;           ///< index into `scenes`
+        unsigned int accents = 0; ///< running count of accents
     };
 
     /// Counters the status line shows, so problems can be reported precisely.

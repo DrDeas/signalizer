@@ -57,10 +57,15 @@ namespace fotosynth
                 std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
             };
 
+            struct Menu
+            {
+                juce::Label label;
+                juce::ComboBox box;
+                std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
+            };
+
             juce::OwnedArray<Knob> knobs;
-            juce::Label paletteLabel;
-            juce::ComboBox paletteBox;
-            std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> paletteAttachment;
+            Menu sceneMenu, paletteMenu;
         };
 
         void timerCallback() override;
