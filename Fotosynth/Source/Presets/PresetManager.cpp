@@ -35,6 +35,13 @@ namespace fotosynth
             { "Voltage Bars",        4,    7,     0,  0.80f, 0.70f, 0.25f, 0.55f, 0.50f, 0.20f },
             { "Ember Swarm",         5,    1,     0,  0.80f, 0.20f, 0.25f, 0.50f, 0.50f, 0.30f },
             { "Borealis Bloom",      5,    2,     6,  0.90f, 0.35f, 0.45f, 0.60f, 0.50f, 0.20f },
+            { "Northern Curtain",    6,    2,     0,  0.70f, 0.45f, 0.30f, 0.50f, 0.50f, 0.25f },
+            { "Rose Window",         7,    3,     8,  0.80f, 0.35f, 0.15f, 0.45f, 0.50f, 0.30f },
+            { "Lagoon Glass",        7,    0,     0,  0.70f, 0.20f, 0.10f, 0.40f, 0.50f, 0.25f },
+            { "Lantern Dunes",       8,    5,     0,  0.80f, 0.40f, 0.00f, 0.50f, 0.50f, 0.30f },
+            { "Frost Ridge",         8,    4,     1,  0.80f, 0.70f, 0.10f, 0.45f, 0.50f, 0.25f },
+            { "Dusk Corolla",        9,    3,     0,  0.80f, 0.50f, 0.35f, 0.55f, 0.50f, 0.25f },
+            { "Kiln Molten",        10,    1,     0,  0.80f, 0.40f, 0.20f, 0.50f, 0.50f, 0.30f },
         };
 
         const FactoryPreset* findFactory(const juce::String& name)

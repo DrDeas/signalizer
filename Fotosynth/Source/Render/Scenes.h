@@ -28,6 +28,11 @@ namespace fotosynth
         { "Resonance",   "fs_scene_resonance",   nullptr,                0,      false },
         { "Spectra",     "fs_scene_spectra",     nullptr,                0,      true  },
         { "Murmuration", "fs_scene_murmuration", "vs_scene_murmuration", 200000, false },
+        { "Curtain",     "fs_scene_curtain",     nullptr,                0,      false },
+        { "Facet",       "fs_scene_facet",       nullptr,                0,      false },
+        { "Dunes",       "fs_scene_dunes",       nullptr,                0,      false },
+        { "Corolla",     "fs_scene_corolla",     nullptr,                0,      false },
+        { "Molten",      "fs_scene_molten",      nullptr,                0,      false },
     };
 
     inline constexpr int numScenes = (int) (sizeof(scenes) / sizeof(scenes[0]));

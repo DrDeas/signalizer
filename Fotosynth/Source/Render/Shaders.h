@@ -532,6 +532,299 @@ static float4 murmurationSprite(float2 coord, float3 colour)
     return float4(colour * d * d, 1.0);
 }
 
+// ---- Scene: Curtain. Hanging sheets of light. ---------------------------
+
+static float4 sceneCurtain(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float x = (uv.x - 0.5) * aspect;
+    float t = u.flow;
+
+    // A dark sky, a little lighter toward the bottom.
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.30 * uv.y * uv.y;
+
+    for (int i = 0; i < 5; ++i)
+    {
+        float layer = float(i);
+
+        // The lower edge of this sheet wanders across the picture; the bass lifts it.
+        float sway = fbm(float2(x * 0.9 + layer * 3.7, t * 0.10 + layer * 1.9));
+        float hem = 0.36 + 0.12 * layer + 0.34 * (sway - 0.5) * (0.6 + u.chaos) - 0.10 * u.bass * u.react;
+
+        // Above the hem the light fades upward; below it, it stops sharply.
+        float above = hem - uv.y;
+        float body = smoothstep(-0.012, 0.02, above) * exp(-max(above, 0.0) * (5.0 + 0.8 * layer));
+
+        // Fine vertical rays inside the sheet, which the highs set shimmering.
+        float rays = valueNoise(float2(x * (26.0 + 7.0 * layer) + sway * 6.0, t * 0.35 + layer * 5.0));
+        rays = 0.45 + 0.55 * pow(rays, 1.6 - 0.9 * u.high * u.react);
+
+        float3 tint = ramp(u, 0.34 + 0.14 * layer + 0.10 * sin(t * 0.21 + layer));
+        colour += tint * body * rays * (0.26 + 0.34 * u.mid + 0.55 * u.kick * u.react);
+
+        // The hem itself is the brightest line.
+        colour += u.palette[4].rgb * exp(-abs(above) * 70.0) * 0.38 * rays * (0.5 + 1.2 * u.kick * u.react);
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Facet. Panes of coloured glass. ------------------------------
+
+static float2 facetSite(float2 cell, float t)
+{
+    float a = hash21(cell) * 6.28318530718;
+    float b = hash21(cell + 17.3);
+    return float2(0.5) + 0.36 * float2(cos(a + t * (0.25 + 0.5 * b)), sin(a * 1.3 + t * (0.20 + 0.4 * b)));
+}
+
+static float4 sceneFacet(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * (2.6 + 5.0 * u.chaos);
+    p += float2(u.flow * 0.05, 0.0);
+
+    float2 cell = floor(p);
+    float2 inside = fract(p);
+
+    // The nearest and second-nearest pane centres.
+    float nearest = 8.0;
+    float second = 8.0;
+    float2 nearestCell = cell;
+    float2 toNearest = float2(0.0);
+    for (int j = -1; j <= 1; ++j)
+    {
+        for (int i = -1; i <= 1; ++i)
+        {
+            float2 offset = float2(float(i), float(j));
+            float2 delta = offset + facetSite(cell + offset, u.flow) - inside;
+            float d = dot(delta, delta);
+            if (d < nearest)
+            {
+                second = nearest;
+                nearest = d;
+                nearestCell = cell + offset;
+                toNearest = delta;
+            }
+            else if (d < second)
+            {
+                second = d;
+            }
+        }
+    }
+    float edge = sqrt(second) - sqrt(nearest);
+
+    // Each pane takes a colour from the palette; an accent re-colours them all.
+    float stage = floor(u.morph);
+    float turn = smoothstep(0.0, 1.0, fract(u.morph));
+    float shade = mix(hash21(nearestCell + stage * 7.1), hash21(nearestCell + (stage + 1.0) * 7.1), turn);
+    float3 colour = ramp(u, 0.16 + 0.62 * shade);
+
+    // Glass: each pane is lit across its width, as if it were tilted.
+    float tilt = dot(normalize(toNearest + float2(0.0001)), float2(0.6, -0.8));
+    colour *= 0.55 + 0.35 * tilt + 0.25 * shade;
+
+    // Some panes are lit from behind: the mids choose how many, a kick flares them.
+    float lit = step(1.0 - (0.10 + 0.30 * u.mid * u.react), hash21(nearestCell + 3.3));
+    colour += u.palette[3].rgb * lit * (0.30 + 0.9 * u.kick * u.react);
+
+    // The leading between panes is dark, with light catching its edge.
+    float lead = smoothstep(0.0, 0.05, edge);
+    colour *= 0.08 + 0.92 * lead;
+    colour += u.palette[4].rgb * exp(-edge * 34.0) * (0.10 + 0.5 * u.high * u.react + 0.9 * u.kick * u.react) * lead;
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Dunes. A flight over rolling ground drawn in contour lines. ---
+
+static float dunesHeight(float2 p, float lift)
+{
+    float h = valueNoise(p * 0.35) * 1.0 + valueNoise(p * 0.9 + 4.2) * 0.35;
+    return (h - 0.55) * lift;
+}
+
+static float4 sceneDunes(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = float2((uv.x - 0.5) * aspect, 0.5 - uv.y);
+
+    // The bass raises the ground; chaos makes it more rugged.
+    float lift = (0.9 + 1.6 * u.chaos) * (1.0 + 0.5 * u.bass * u.react);
+
+    // The camera rides high enough to clear the tallest ground.
+    float3 eye = float3(0.0, 1.25 + 0.60 * lift, u.flow * 1.6);
+    float3 ray = normalize(float3(screen.x, screen.y - 0.22, 1.2));
+
+    // Walk along the ray until it meets the ground.
+    float travelled = 0.3;
+    bool hit = false;
+    float stride = 0.0;
+    for (int i = 0; i < 90; ++i)
+    {
+        float3 p = eye + ray * travelled;
+        float gap = p.y - dunesHeight(p.xz, lift);
+        if (gap < 0.0)
+        {
+            hit = true;
+            break;
+        }
+        stride = max(0.03, gap * 0.40);
+        travelled += stride;
+        if (travelled > 34.0)
+        {
+            break;
+        }
+    }
+
+    // Having stepped past the surface, home in on it, so slopes are smooth
+    // and not terraced by the size of the last step.
+    if (hit)
+    {
+        float near = travelled - stride;
+        float far = travelled;
+        for (int i = 0; i < 6; ++i)
+        {
+            float middle = 0.5 * (near + far);
+            float3 p = eye + ray * middle;
+            if (p.y - dunesHeight(p.xz, lift) < 0.0)
+            {
+                far = middle;
+            }
+            else
+            {
+                near = middle;
+            }
+        }
+        travelled = 0.5 * (near + far);
+    }
+
+    // The sky: dark above, a band of light on the horizon that kicks brighten.
+    float horizon = exp(-abs(screen.y - 0.20) * 9.0);
+    float3 sky = u.palette[0].rgb + u.palette[1].rgb * 0.5 * horizon;
+    sky += u.palette[3].rgb * horizon * horizon * (0.25 + 0.9 * u.kick * u.react) * exp(-screen.x * screen.x * 1.5);
+    float3 colour = sky;
+
+    if (hit)
+    {
+        float3 p = eye + ray * travelled;
+        float h = dunesHeight(p.xz, lift);
+
+        // Contour lines at even heights, finer lines between them.
+        float bands = h * 7.0 / max(lift, 0.3) + 0.5;
+        float line = 1.0 - smoothstep(0.0, 0.035 + 0.006 * travelled, abs(fract(bands) - 0.5));
+        float level = clamp((h / max(lift, 0.3) + 0.55) / 1.35, 0.0, 1.0);
+
+        float3 ground = ramp(u, 0.04 + 0.22 * level) * (0.10 + 0.30 * level);
+        ground += ramp(u, 0.40 + 0.50 * level) * line * (0.45 + 0.5 * u.mid);
+
+        // The highest ground catches light on a kick, and glints with the highs.
+        ground += u.palette[4].rgb * smoothstep(0.78, 1.0, level) * (0.03 + 0.9 * u.kick * u.react);
+        ground += u.palette[4].rgb * line * u.high * u.react * 0.5 * step(0.8, valueNoise(p.xz * 9.0));
+
+        float fog = clamp(travelled / 30.0, 0.0, 1.0);
+        colour = mix(ground, sky, fog * fog);
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Corolla. Rings of petals, one inside another. -----------------
+
+static float4 sceneCorolla(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * 2.0;
+    float r = length(p);
+    float a = atan2(p.y, p.x);
+
+    float3 colour = u.palette[0].rgb * (1.0 - 0.35 * r);
+
+    // An accent changes how many petals the flower has, between three and eight.
+    float stage = floor(u.morph);
+    float turn = smoothstep(0.0, 1.0, fract(u.morph));
+    float petalsFrom = 3.0 + wrap(stage * 2.0, 6.0);
+    float petalsTo = 3.0 + wrap((stage + 1.0) * 2.0, 6.0);
+
+    for (int i = 0; i < 6; ++i)
+    {
+        float ring = float(i);
+        float direction = 1.0 - 2.0 * wrap(ring, 2.0);
+        float spin = u.flow * (0.10 + 0.03 * ring) * direction;
+
+        // This ring's outline: a circle pushed in and out to make petals.
+        float size = (0.20 + 0.15 * ring) * (1.0 + 0.16 * u.bass * u.react);
+        float depth = (0.30 + 0.25 * u.chaos) * size;
+        float outlineFrom = size + depth * cos(a * petalsFrom + spin * petalsFrom + ring * 0.9);
+        float outlineTo = size + depth * cos(a * petalsTo + spin * petalsTo + ring * 0.9);
+        float outline = mix(outlineFrom, outlineTo, turn);
+
+        float3 tint = ramp(u, 0.22 + 0.13 * ring);
+        float within = smoothstep(outline, outline - 0.012, r);
+
+        // A soft fill that is brightest just inside the edge, then the edge itself.
+        colour += tint * within * exp(-(outline - r) * 5.5) * (0.20 + 0.30 * u.mid);
+        float edge = exp(-abs(r - outline) * (70.0 - 6.0 * ring));
+        colour += mix(tint, u.palette[4].rgb, 0.5) * edge * (0.45 + 1.1 * u.kick * u.react);
+
+        // The highs scatter sparks along the edge.
+        colour += u.palette[4].rgb * edge * u.high * u.react * step(0.82, valueNoise(float2(a * 24.0 + ring * 5.0, u.time * 6.0)));
+    }
+
+    // A glowing heart.
+    colour += u.palette[4].rgb * exp(-r * 16.0) * (0.5 + 1.4 * u.kick * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Molten. Blobs of liquid that merge and part. ------------------
+
+static float moltenField(float2 p, Uniforms u)
+{
+    float t = u.flow * 0.35;
+    float swell = 1.0 + 0.30 * u.bass * u.react + 0.25 * u.kick * u.react;
+    float field = 0.0;
+    for (int i = 0; i < 7; ++i)
+    {
+        float n = float(i);
+        float2 centre = float2(0.95 * sin(t * (0.50 + 0.13 * n) + n * 2.1),
+                               0.62 * cos(t * (0.41 + 0.17 * n) + n * 1.3));
+        float radius = (0.17 + 0.05 * sin(n * 1.7)) * swell;
+        float2 d = p - centre;
+        field += radius * radius / (dot(d, d) + 0.0008);
+    }
+    return field;
+}
+
+static float4 sceneMolten(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * 2.0;
+
+    // Chaos ripples the surface.
+    float2 q = p + (0.02 + 0.10 * u.chaos) * float2(valueNoise(p * 3.0 + u.flow * 0.4) - 0.5,
+                                                     valueNoise(p * 3.0 + 9.0 - u.flow * 0.4) - 0.5);
+
+    float field = moltenField(q, u);
+    float e = 0.012;
+    float2 slope = float2(moltenField(q + float2(e, 0.0), u) - field, moltenField(q + float2(0.0, e), u) - field) / e;
+
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.30 * smoothstep(0.25, 1.0, field);
+
+    // Inside the liquid: lit as a rounded surface, hotter toward its middle.
+    float body = smoothstep(0.98, 1.06, field);
+    float3 normal = normalize(float3(-slope * 0.22, 1.0));
+    float3 light = normalize(float3(-0.45, -0.60, 0.65));
+    float diffuse = max(dot(normal, light), 0.0);
+    float glint = pow(max(dot(reflect(-light, normal), float3(0.0, 0.0, 1.0)), 0.0), 26.0);
+
+    float core = clamp((field - 1.0) * 0.22, 0.0, 1.0);
+    float3 liquid = ramp(u, 0.30 + 0.40 * core) * (0.18 + 0.62 * diffuse);
+    liquid += u.palette[4].rgb * glint * (0.45 + 0.8 * u.high * u.react);
+    liquid += u.palette[4].rgb * core * core * core * (0.02 + 1.0 * u.kick * u.react);
+    colour = mix(colour, liquid, body);
+
+    // A rim of light where the liquid meets the dark.
+    colour += u.palette[3].rgb * exp(-abs(field - 1.0) * 14.0) * (0.14 + 0.4 * u.mid);
+    return float4(colour, 1.0);
+}
+
 // ---- Frame: symmetry and trails. --------------------------------------
 
 static float2 foldSymmetry(float2 uv, float symmetry, float aspect)
@@ -638,6 +931,31 @@ fragment float4 fs_scene_conduit(VertexOut in [[stage_in]], constant Uniforms& u
 fragment float4 fs_scene_resonance(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
 {
     return sceneResonance(in.uv, u);
+}
+
+fragment float4 fs_scene_curtain(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneCurtain(in.uv, u);
+}
+
+fragment float4 fs_scene_facet(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneFacet(in.uv, u);
+}
+
+fragment float4 fs_scene_dunes(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneDunes(in.uv, u);
+}
+
+fragment float4 fs_scene_corolla(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneCorolla(in.uv, u);
+}
+
+fragment float4 fs_scene_molten(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMolten(in.uv, u);
 }
 
 fragment float4 fs_scene_spectra(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
