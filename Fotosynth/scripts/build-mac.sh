@@ -62,6 +62,14 @@ cmake -S "$PROJECT_DIR" -B "$BUILD_DIR" ${GENERATOR_ARGS[@]+"${GENERATOR_ARGS[@]
 echo "==> Building"
 cmake --build "$BUILD_DIR" --config Release --parallel
 
+# The shaders are compiled when the window opens, so check them now instead.
+echo "==> Checking the shaders on this Mac's GPU"
+cmake --build "$BUILD_DIR" --config Release --target FotosynthShaderCheck > /dev/null
+SHADER_CHECK="$(find "$BUILD_DIR" -name FotosynthShaderCheck -type f -perm +111 | head -1)"
+if ! "$SHADER_CHECK" | sed 's/^/    /'; then
+    echo "The shaders did not compile; not installing."; exit 1
+fi
+
 ARTEFACTS="$BUILD_DIR/Fotosynth_artefacts/Release"
 APP="$ARTEFACTS/Standalone/Fotosynth.app"
 VST3="$ARTEFACTS/VST3/Fotosynth.vst3"

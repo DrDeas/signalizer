@@ -77,3 +77,12 @@ add_executable(FotosynthTests EXCLUDE_FROM_ALL
     Tests/AnalyzerTests.cpp
     Source/Analysis/Analyzer.cpp)
 add_test(NAME FotosynthAnalyzer COMMAND FotosynthTests)
+
+if(APPLE)
+    # Compiles the Metal shaders and builds every pipeline on this Mac's GPU.
+    add_executable(FotosynthShaderCheck EXCLUDE_FROM_ALL Tests/ShaderCheck.mm)
+    set_source_files_properties(Tests/ShaderCheck.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(FotosynthShaderCheck PRIVATE "-framework Metal" "-framework Foundation")
+    add_test(NAME FotosynthShaders COMMAND FotosynthShaderCheck)
+    set_tests_properties(FotosynthShaders PROPERTIES SKIP_RETURN_CODE 77)
+endif()
