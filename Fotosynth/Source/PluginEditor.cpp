@@ -70,8 +70,9 @@ namespace fotosynth
         int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
-            maxWidth = juce::jmax(minWidth, display->userBounds.getWidth());
-            maxHeight = juce::jmax(minHeight, display->userBounds.getHeight() - 140);
+            const auto screen = display->userBounds.toNearestInt();
+            maxWidth = juce::jmax(minWidth, screen.getWidth());
+            maxHeight = juce::jmax(minHeight, screen.getHeight() - 140);
         }
 
         setResizable(true, true);
