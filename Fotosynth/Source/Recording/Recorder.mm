@@ -34,6 +34,7 @@
     CFTimeInterval _startTime;
     long long _lastFrameIndex;
     long long _audioFramesWritten;
+    long long _delayFrames;
     std::vector<float> _pending; // interleaved stereo waiting for the writer
     std::vector<float> _scratch;
 }
@@ -45,9 +46,15 @@
     {
         _device = device;
         _tap = tap;
+        _audioDelaySeconds = [FSRecorder defaultAudioDelaySeconds];
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nullptr, device, nullptr, &_textureCache);
     }
     return self;
+}
+
++ (double)defaultAudioDelaySeconds
+{
+    return 0.0;
 }
 
 - (void)dealloc
@@ -89,8 +96,11 @@
     if (writer == nil)
         return fail([NSString stringWithFormat:@"could not create the file: %@", writerError.localizedDescription]);
 
-    // About 0.12 bits per pixel per frame: 15 Mbit/s for 1080p at 60 fps.
-    const double bitRate = (double) width * (double) height * (double) framesPerSecond * 0.12;
+    // Smoke, grain and glow are hard to compress, so the bit rate is generous:
+    // 40 Mbit/s for 1080p at 60 frames a second, about 62 for 1440p and 113
+    // for 4K (it grows a little slower than the pixel count).
+    const double pixels = (double) width * (double) height;
+    const double bitRate = 40.0e6 * std::pow(pixels / (1920.0 * 1080.0), 0.75) * ((double) framesPerSecond / 60.0);
     NSDictionary* videoSettings = @{
         AVVideoCodecKey: AVVideoCodecTypeH264,
         AVVideoWidthKey: @(width),
@@ -173,7 +183,10 @@
     _startTime = hostTime;
     _lastFrameIndex = -1;
     _audioFramesWritten = 0;
-    _pending.clear();
+
+    // The sound starts this much later in the file than it arrived.
+    _delayFrames = (long long) std::llround(std::max(0.0, _audioDelaySeconds) * sampleRate);
+    _pending.assign((size_t) _delayFrames * 2, 0.0f);
     _framesWritten = 0;
     _framesDropped = 0;
     _failure = nil;
@@ -231,7 +244,7 @@
         }
     }
 
-    const long long expected = (long long) std::floor((hostTime - _startTime) * _sampleRate);
+    const long long expected = (long long) std::floor((hostTime - _startTime) * _sampleRate) + _delayFrames;
     const long long have = _audioFramesWritten + (long long) (_pending.size() / 2);
     const long long allowedLag = (long long) (0.25 * _sampleRate);
     if (expected - have > allowedLag)
@@ -280,14 +293,15 @@
     if (index <= _lastFrameIndex)
         return;
 
-    if (! _videoInput.readyForMoreMediaData || _adaptor.pixelBufferPool == nullptr)
+    CVPixelBufferPoolRef pool = _adaptor.pixelBufferPool;
+    if (! _videoInput.readyForMoreMediaData || pool == nullptr)
     {
         ++_framesDropped;
         return;
     }
 
     CVPixelBufferRef pixelBuffer = nullptr;
-    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, _adaptor.pixelBufferPool, &pixelBuffer) != kCVReturnSuccess)
+    if (CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, (CVPixelBufferPoolRef _Nonnull) pool, &pixelBuffer) != kCVReturnSuccess)
     {
         ++_framesDropped;
         return;

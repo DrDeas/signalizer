@@ -118,4 +118,12 @@ if(APPLE)
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
     add_test(NAME FotosynthRecord COMMAND FotosynthRecordCheck)
     set_tests_properties(FotosynthRecord PROPERTIES SKIP_RETURN_CODE 77)
+
+    # Measures, in a recorded file, how far the picture is from the sound.
+    add_executable(FotosynthSyncCheck EXCLUDE_FROM_ALL
+        Tests/SyncCheck.mm Source/Render/Renderer.mm Source/Recording/Recorder.mm Source/Analysis/Analyzer.cpp)
+    set_source_files_properties(Tests/SyncCheck.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(FotosynthSyncCheck PRIVATE
+        "-framework Metal" "-framework Foundation" "-framework QuartzCore"
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 endif()

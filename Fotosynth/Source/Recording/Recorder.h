@@ -38,6 +38,16 @@
 /// Ends the take. The completion runs on the main thread when the file is closed.
 - (void)stopAtHostTime:(CFTimeInterval)hostTime completion:(void (^)(NSURL* url, NSString* error))completion;
 
+/// How much later the sound is placed in the file than it arrived, in
+/// seconds. The picture answers a sound a few frames after the sound
+/// arrives (analysis, then the next frame, then the rise of the flash);
+/// live, the audio's own output delay hides that, but a file has none. Set
+/// before starting a take. See Tests/SyncCheck.mm, which measures it.
+@property (nonatomic) double audioDelaySeconds;
+
+/// The default for audioDelaySeconds.
++ (double)defaultAudioDelaySeconds;
+
 @property (nonatomic, readonly) BOOL recording;
 @property (nonatomic, readonly) double seconds;       ///< length of the take so far
 @property (nonatomic, readonly) NSUInteger framesWritten;
