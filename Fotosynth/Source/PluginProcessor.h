@@ -147,7 +147,8 @@ namespace fotosynth
 
        #if JUCE_MAC
         bool processForExport(juce::AudioBuffer<float>&, int numChannels);
-        void finishExport();
+        void finishExport(bool onlyIfStopped = false);
+        bool exportHasStopped() const;
         void planExport();
 
         // The export. The lock is only ever taken off the real-time path:

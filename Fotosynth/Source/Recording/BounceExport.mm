@@ -93,7 +93,7 @@ namespace fotosynth
             recorder.audioDelaySeconds = settings.audioDelaySeconds;
             recorder.waitsForEncoder = YES;
 
-            NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:settings.path.c_str()]];
+            NSURL* url = [NSURL fileURLWithPath:@(settings.path.c_str()) ?: @""];
             if (! [recorder startWithURL:url
                                    width:(NSUInteger) impl->settings.width
                                   height:(NSUInteger) impl->settings.height
@@ -217,7 +217,7 @@ namespace fotosynth
     {
         if (path.empty())
             return;
-        NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+        NSURL* url = [NSURL fileURLWithPath:@(path.c_str()) ?: @""];
         dispatch_async(dispatch_get_main_queue(), ^{
             [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
         });

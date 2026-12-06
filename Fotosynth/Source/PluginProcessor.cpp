@@ -49,7 +49,7 @@ namespace fotosynth
         // Wait for it, but not for ever: a host may be holding its main
         // thread until the bounce is done.
         auto done = std::make_shared<juce::WaitableEvent>();
-        juce::MessageManager::callAsync([work = std::move(work), done] { work(); done->signal(); });
+        juce::MessageManager::callAsync([task = std::move(work), done] { task(); done->signal(); });
         done->wait(1500);
     }
 
@@ -74,8 +74,8 @@ namespace fotosynth
         {
             // The bounce is over when the host leaves its offline mode, or
             // simply stops sending audio.
-            if (! isNonRealtime() || AudioTap::now() - lastExportBlockTime.load() > 2.0)
-                finishExport();
+            if (exportHasStopped())
+                finishExport(true);
             haveChangeSlot = false;
             freeRunSeconds = 0.0;
             return; // an export changes looks itself, by the song's own bars
@@ -359,9 +359,20 @@ namespace fotosynth
         BounceExport::revealInFinder(path.toStdString());
     }
 
-    void FotosynthProcessor::finishExport()
+    bool FotosynthProcessor::exportHasStopped() const
+    {
+        return ! isNonRealtime() || AudioTap::now() - lastExportBlockTime.load() > 2.0;
+    }
+
+    void FotosynthProcessor::finishExport(bool onlyIfStopped)
     {
         const std::lock_guard<std::mutex> guard(exportLock);
+
+        // Waiting for the lock may have meant waiting for the bounce to hand
+        // over a block: look again before closing the file under it.
+        if (onlyIfStopped && ! exportHasStopped())
+            return;
+
         if (! exporter.isRunning())
         {
             exportActive.store(false);
@@ -398,6 +409,8 @@ namespace fotosynth
     {
         const std::lock_guard<std::mutex> guard(exportLock);
         const int numSamples = buffer.getNumSamples();
+        if (exporter.isRunning())
+            lastExportBlockTime.store(AudioTap::now());
 
         if (! exporter.isRunning())
         {
@@ -424,6 +437,9 @@ namespace fotosynth
             }
             exportHaveSlot = false;
             exportFreeSamples = 0.0;
+            // The time of the newest block must be fresh before anyone is told
+            // an export is running, or it would look long stopped.
+            lastExportBlockTime.store(AudioTap::now());
             exportActive.store(true);
         }
 

@@ -521,7 +521,7 @@ namespace
     const uint16_t* values = (const uint16_t*) buffer.contents;
     NSUInteger broken = 0;
     for (NSUInteger i = 0; i < width * height; ++i)
-        for (int c = 0; c < 3; ++c)
+        for (NSUInteger c = 0; c < 3; ++c)
             if ((values[i * 4 + c] & 0x7C00) == 0x7C00)
             {
                 ++broken;
