@@ -499,6 +499,62 @@ namespace
     [encoder endEncoding];
 }
 
+- (NSUInteger)brokenPixelsIn:(id<MTLTexture>)texture
+{
+    if (texture == nil)
+        return 0;
+
+    // Four 16-bit floats a pixel. One whose exponent bits are all set is
+    // infinite or not a number.
+    const NSUInteger width = texture.width, height = texture.height;
+    id<MTLBuffer> buffer = [_device newBufferWithLength:width * height * 8 options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> commandBuffer = [_queue commandBuffer];
+    id<MTLBlitCommandEncoder> blit = [commandBuffer blitCommandEncoder];
+    [blit copyFromTexture:texture sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+               sourceSize:MTLSizeMake(width, height, 1)
+                 toBuffer:buffer destinationOffset:0 destinationBytesPerRow:width * 8
+ destinationBytesPerImage:width * height * 8];
+    [blit endEncoding];
+    [commandBuffer commit];
+    [commandBuffer waitUntilCompleted];
+
+    const uint16_t* values = (const uint16_t*) buffer.contents;
+    NSUInteger broken = 0;
+    for (NSUInteger i = 0; i < width * height; ++i)
+        for (int c = 0; c < 3; ++c)
+            if ((values[i * 4 + c] & 0x7C00) == 0x7C00)
+            {
+                ++broken;
+                break;
+            }
+    return broken;
+}
+
+- (NSUInteger)brokenPixelsInScene
+{
+    return [self brokenPixelsIn:_sceneTexture];
+}
+
+- (NSUInteger)brokenPixelsInPicture
+{
+    return [self brokenPixelsIn:_picture];
+}
+
+- (void)spoilPictureForTesting
+{
+    if (_picture == nil)
+        return;
+    MTLRenderPassDescriptor* pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = _picture;
+    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    pass.colorAttachments[0].clearColor = MTLClearColorMake(INFINITY, 0.2, INFINITY, 1.0);
+    id<MTLCommandBuffer> commandBuffer = [_queue commandBuffer];
+    [[commandBuffer renderCommandEncoderWithDescriptor:pass] endEncoding];
+    [commandBuffer commit];
+    [commandBuffer waitUntilCompleted];
+}
+
 - (NSData*)copyOutputPixelsWidth:(NSUInteger*)outWidth height:(NSUInteger*)outHeight
 {
     if (_picture == nil)

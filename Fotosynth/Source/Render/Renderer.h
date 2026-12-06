@@ -51,6 +51,15 @@
 /// Returns nil before the first frame.
 - (NSData*)copyOutputPixelsWidth:(NSUInteger*)width height:(NSUInteger*)height;
 
+/// For tests. How many pixels hold a value that is not a number (or is
+/// infinite): in the scene as just drawn, or in the picture kept between frames.
+- (NSUInteger)brokenPixelsInScene;
+- (NSUInteger)brokenPixelsInPicture;
+
+/// For tests. Fills the red and blue of the kept picture with infinity,
+/// as one bad pixel from a scene would in time.
+- (void)spoilPictureForTesting;
+
 - (id<MTLCommandQueue>)commandQueue;
 - (fotosynth::RenderStats)stats;
 - (void)noteFramePresented:(CFTimeInterval)now;

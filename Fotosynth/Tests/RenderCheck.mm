@@ -143,6 +143,101 @@ int main(int argc, const char* argv[])
                 printf("IMAGE-END %s\n", name);
             }
         }
+        // Every scene with unusual settings: none may draw a value that is
+        // not a number, which the trails would then keep and spread.
+        for (int scene = 0; scene < fotosynth::numScenes; ++scene)
+        {
+            NSString* error = nil;
+            FSRenderer* renderer = [[FSRenderer alloc] initWithDevice:device error:&error];
+            unsigned int seed = 12345u + (unsigned int) scene * 977u;
+            auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (float) (seed >> 8) / 16777216.0f; };
+            fotosynth::FrameInputs look;
+            int frame = 0;
+            [renderer setSource:[&look, &frame]
+            {
+                fotosynth::FrameInputs inputs = look;
+                const float t = (float) frame / 60.0f;
+                inputs.kicks = (unsigned int) (t / 0.25f);
+                inputs.accents = (unsigned int) (t / 1.0f);
+                inputs.bass = (frame % 15) < 3 ? 1.0f : 0.0f;
+                inputs.mid = (frame % 40) < 20 ? 1.0f : 0.0f;
+                inputs.high = (frame % 7) < 2 ? 1.0f : 0.0f;
+                for (int i = 0; i < fotosynth::FrameInputs::audioDataPoints; ++i)
+                {
+                    inputs.spectrum[i] = (i + frame) % 9 < 4 ? 1.0f : 0.0f;
+                    inputs.spectrumPeaks[i] = 1.0f;
+                    inputs.waveformLeft[i] = (i % 2) ? 1.0f : -1.0f;
+                    inputs.waveformRight[i] = -inputs.waveformLeft[i];
+                }
+                return inputs;
+            }];
+
+            NSUInteger broken = 0, brokenKept = 0;
+            for (int round = 0; round < 8; ++round)
+            {
+                // The first rounds sit at the ends of every range; the rest are drawn by lot.
+                auto pick = [&] { return round == 0 ? 0.0f : round == 1 ? 1.0f : (next() < 0.3f ? std::round(next()) : next()); };
+                look.scene = scene;
+                look.palette = round % fotosynth::numPalettes;
+                look.react = pick(); look.brightness = pick(); look.chaos = pick();
+                look.trails = pick(); look.heat = pick(); look.vignette = pick();
+                look.symmetry = (int) (pick() * 12.0f + 0.5f);
+                look.kickStrength = 1.0f;
+                look.level = 1.0f;
+                for (int i = 0; i < 40; ++i, ++frame)
+                {
+                    [renderer renderFrameWithDelta:1.0f / 30.0f displayWidth:480 displayHeight:270];
+                    if (i % 8 == 7)
+                        broken += [renderer brokenPixelsInScene];
+                }
+                brokenKept += [renderer brokenPixelsInPicture];
+            }
+            printf("%s  %s with unusual settings: %lu broken pixels drawn, %lu kept\n", brokenKept == 0 ? (broken == 0 ? "ok  " : "note") : "FAIL",
+                   fotosynth::scenes[scene].name, (unsigned long) broken, (unsigned long) brokenKept);
+            if (brokenKept != 0)
+                ++failures;
+        }
+
+        // A broken value that does get into the kept picture must not stay there.
+        {
+            NSString* error = nil;
+            FSRenderer* renderer = [[FSRenderer alloc] initWithDevice:device error:&error];
+            [renderer setSource:[]
+            {
+                fotosynth::FrameInputs inputs;
+                inputs.scene = 0;
+                inputs.palette = 1;
+                inputs.chaos = 0.6f;
+                inputs.trails = 0.6f;
+                inputs.mid = 0.5f;
+                return inputs;
+            }];
+            auto redAndBlue = [&]
+            {
+                NSUInteger w = 0, h = 0;
+                NSData* pixels = [renderer copyOutputPixelsWidth:&w height:&h];
+                const unsigned char* bytes = (const unsigned char*) pixels.bytes;
+                double sum = 0.0;
+                for (NSUInteger i = 0; i < w * h; ++i)
+                    sum += bytes[i * 4] + bytes[i * 4 + 2];
+                return sum / (double) (w * h * 2) / 255.0;
+            };
+            for (int i = 0; i < 60; ++i)
+                [renderer renderFrameWithDelta:1.0f / 60.0f displayWidth:480 displayHeight:270];
+            const double before = redAndBlue();
+            [renderer spoilPictureForTesting];
+            const NSUInteger spoiled = [renderer brokenPixelsInPicture];
+            for (int i = 0; i < 240; ++i)
+                [renderer renderFrameWithDelta:1.0f / 60.0f displayWidth:480 displayHeight:270];
+            const double after = redAndBlue();
+            const NSUInteger left = [renderer brokenPixelsInPicture];
+            const bool ok = spoiled > 0 && left == 0 && after > before * 0.6 && after < before * 1.6;
+            printf("%s  a spoiled picture recovers: %lu broken pixels, then %lu; red and blue %.3f before, %.3f after\n",
+                   ok ? "ok  " : "FAIL", (unsigned long) spoiled, (unsigned long) left, before, after);
+            if (! ok)
+                ++failures;
+        }
+
         // The frame shape: the picture is the largest of that shape that fits the display.
         struct ShapeCase { float aspect; NSUInteger displayWidth, displayHeight, expectWidth, expectHeight; };
         const ShapeCase cases[] = {
