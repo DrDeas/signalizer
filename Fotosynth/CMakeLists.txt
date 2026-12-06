@@ -132,5 +132,5 @@ if(APPLE)
     set_source_files_properties(Tests/SyncCheck.mm Source/Recording/BounceExport.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(FotosynthSyncCheck PRIVATE
         "-framework Metal" "-framework Foundation" "-framework QuartzCore"
-        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework AppKit")
 endif()
