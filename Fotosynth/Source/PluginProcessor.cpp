@@ -34,7 +34,7 @@ namespace fotosynth
     {
         stopTimer();
        #if JUCE_MAC
-        finishExport();
+        finishExport("the plugin was removed");
        #endif
     }
 
@@ -75,7 +75,7 @@ namespace fotosynth
             // The bounce is over when the host leaves its offline mode, or
             // simply stops sending audio.
             if (exportHasStopped())
-                finishExport(true);
+                finishExport(isNonRealtime() ? "the host sent no audio for two seconds" : "the host left its offline mode", true);
             haveChangeSlot = false;
             freeRunSeconds = 0.0;
             return; // an export changes looks itself, by the song's own bars
@@ -233,6 +233,11 @@ namespace fotosynth
 
     void FotosynthProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
     {
+       #if JUCE_MAC
+        if (exportActive.load() || exportArmed.load())
+            BounceExport::log("NOTE  the host prepared the plugin again: sample rate " + std::to_string(sampleRate)
+                              + ", block " + std::to_string(samplesPerBlock) + ", offline " + std::to_string((int) isNonRealtime()));
+       #endif
         snapshot.sampleRate.store(sampleRate);
         snapshot.blockSize.store(samplesPerBlock);
         analyzer.prepare(sampleRate);
@@ -364,7 +369,7 @@ namespace fotosynth
         return ! isNonRealtime() || AudioTap::now() - lastExportBlockTime.load() > 2.0;
     }
 
-    void FotosynthProcessor::finishExport(bool onlyIfStopped)
+    void FotosynthProcessor::finishExport(const char* why, bool onlyIfStopped)
     {
         const std::lock_guard<std::mutex> guard(exportLock);
 
@@ -372,6 +377,11 @@ namespace fotosynth
         // over a block: look again before closing the file under it.
         if (onlyIfStopped && ! exportHasStopped())
             return;
+        finishExportLocked(why);
+    }
+
+    void FotosynthProcessor::finishExportLocked(const char* why)
+    {
 
         if (! exporter.isRunning())
         {
@@ -382,7 +392,7 @@ namespace fotosynth
         const long long missing = exporter.picturesMissing();
         const double length = exporter.seconds();
         // The report outlives this plugin if the host removes it before the file is closed.
-        exporter.finish([report = bounceReport, missing, length](std::string path, std::string error)
+        exporter.finish(why, [report = bounceReport, missing, length](std::string path, std::string error)
         {
             const std::lock_guard<std::mutex> reportGuard(report->lock);
             if (path.empty())
@@ -493,6 +503,11 @@ namespace fotosynth
 
         exportSeconds.store((float) exporter.seconds(), relaxed);
         lastExportBlockTime.store(AudioTap::now());
+
+        // If the file writer has given up, say so now rather than carry on to the end of the song.
+        if (exporter.hasFailed())
+            finishExportLocked("the file writer failed");
+
         snapshot.blocks.fetch_add(1, relaxed);
         return true;
     }

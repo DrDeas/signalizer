@@ -70,6 +70,20 @@
     return 0.015;
 }
 
+- (NSString*)writerReport
+{
+    if (_writer == nil)
+        return @"no writer";
+    NSError* error = _writer.error;
+    NSError* underlying = error.userInfo[NSUnderlyingErrorKey];
+    return [NSString stringWithFormat:@"writer status %ld; video input ready %d; audio input ready %d; audio written %.3f s; "
+                                      @"audio waiting %.3f s; error %@ %ld \"%@\"; underlying %@ %ld \"%@\"",
+            (long) _writer.status, (int) _videoInput.readyForMoreMediaData, (int) _audioInput.readyForMoreMediaData,
+            (double) _audioFramesWritten / std::max(1.0, _sampleRate), (double) (_pending.size() / 2) / std::max(1.0, _sampleRate),
+            error.domain, (long) error.code, error.localizedDescription,
+            underlying.domain, (long) underlying.code, underlying.localizedDescription];
+}
+
 - (void)dealloc
 {
     if (_textureCache != nullptr)

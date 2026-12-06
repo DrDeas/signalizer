@@ -213,7 +213,7 @@ namespace
 
         bool finished = false;
         std::string stopError;
-        exporter.finish([&finished, &stopError](std::string, std::string message)
+        exporter.finish("the test ended", [&finished, &stopError](std::string, std::string message)
         {
             stopError = message;
             finished = true;

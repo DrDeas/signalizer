@@ -56,6 +56,9 @@
 /// recorder then waits for the encoder and drops nothing.
 @property (nonatomic) BOOL waitsForEncoder;
 
+/// The state of the file writer in a line, for a log: its status and, if it failed, the error in full.
+- (NSString*)writerReport;
+
 /// The default for audioDelaySeconds.
 + (double)defaultAudioDelaySeconds;
 

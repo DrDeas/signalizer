@@ -43,12 +43,56 @@ namespace fotosynth
         double timeOfSample(long long sample) const { return (double) sample / settings.sampleRate; }
     };
 
+    namespace
+    {
+        NSString* exportFolder()
+        {
+            NSString* home = NSHomeDirectory();
+            if (const struct passwd* entry = getpwuid(getuid()))
+                if (entry->pw_dir != nullptr)
+                    home = @(entry->pw_dir) ?: home;
+
+            NSFileManager* files = [NSFileManager defaultManager];
+            NSString* folder = [[home stringByAppendingPathComponent:@"Movies"] stringByAppendingPathComponent:@"Fotosynth"];
+            if (! ([files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil]
+                   && [files isWritableFileAtPath:folder]))
+            {
+                folder = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Fotosynth"];
+                [files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+            }
+            return folder;
+        }
+    }
+
+    void BounceExport::log(const std::string& line)
+    {
+        @autoreleasepool
+        {
+            NSDateFormatter* formatter = [NSDateFormatter new];
+            formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+            formatter.dateFormat = @"yyyy-MM-dd HH:mm:ss.SSS";
+            NSString* text = [NSString stringWithFormat:@"%@  %@\n", [formatter stringFromDate:[NSDate date]],
+                              [NSString stringWithUTF8String:line.c_str()] ?: @"(unreadable line)"];
+            NSString* path = [exportFolder() stringByAppendingPathComponent:@"Fotosynth export log.txt"];
+            if (FILE* file = fopen(path.fileSystemRepresentation, "a"))
+            {
+                fputs(text.UTF8String, file);
+                fclose(file);
+            }
+        }
+    }
+
     BounceExport::BounceExport() : impl(std::make_unique<Impl>()) {}
 
     BounceExport::~BounceExport()
     {
         if (impl->running)
-            finish(nullptr);
+            finish("the exporter was destroyed", nullptr);
+    }
+
+    bool BounceExport::hasFailed() const
+    {
+        return impl->running && impl->recorder != nil && ! impl->recorder.recording;
     }
 
     bool BounceExport::begin(const Settings& settings, std::function<FrameInputs()> source, std::string& error)
@@ -111,6 +155,9 @@ namespace fotosynth
             impl->samplesTaken = 0;
             impl->nextPicture = 0;
             impl->running = true;
+            log("BEGIN " + settings.path + "  " + std::to_string(impl->settings.width) + "x" + std::to_string(impl->settings.height)
+                + " at " + std::to_string(impl->settings.framesPerSecond) + " fps, quality " + std::to_string(settings.quality)
+                + ", sample rate " + std::to_string(impl->settings.sampleRate));
             return true;
         }
     }
@@ -160,7 +207,7 @@ namespace fotosynth
         }
     }
 
-    void BounceExport::finish(std::function<void(std::string, std::string)> done)
+    void BounceExport::finish(const std::string& why, std::function<void(std::string, std::string)> done)
     {
         if (! impl->running)
         {
@@ -172,12 +219,17 @@ namespace fotosynth
 
         @autoreleasepool
         {
+            log("END   because " + why + "; song taken " + std::to_string(seconds()) + " s; pictures written "
+                + std::to_string(picturesDrawn()) + ", missing " + std::to_string(picturesMissing()) + "; "
+                + std::string([impl->recorder writerReport].UTF8String ?: ""));
             auto callback = std::make_shared<std::function<void(std::string, std::string)>>(std::move(done));
             [impl->recorder stopAtHostTime:impl->timeOfSample(impl->samplesTaken)
                                 completion:^(NSURL* url, NSString* message) {
+                log(url != nil ? "DONE  " + std::string(url.path.UTF8String ?: "")
+                               : "FAILED " + std::string(message.UTF8String ?: "no reason given"));
                 if (*callback)
-                    (*callback)(url != nil ? std::string(url.path.UTF8String) : std::string(),
-                                message != nil ? std::string(message.UTF8String) : std::string());
+                    (*callback)(url != nil ? std::string(url.path.UTF8String ?: "") : std::string(),
+                                message != nil ? std::string(message.UTF8String ?: "") : std::string());
             }];
             impl->renderer = nil;
         }
@@ -191,25 +243,11 @@ namespace fotosynth
     {
         @autoreleasepool
         {
-            NSString* home = NSHomeDirectory();
-            if (const struct passwd* entry = getpwuid(getuid()))
-                if (entry->pw_dir != nullptr)
-                    home = [NSString stringWithUTF8String:entry->pw_dir];
-
-            NSFileManager* files = [NSFileManager defaultManager];
-            NSString* folder = [[home stringByAppendingPathComponent:@"Movies"] stringByAppendingPathComponent:@"Fotosynth"];
-            if (! ([files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil]
-                   && [files isWritableFileAtPath:folder]))
-            {
-                folder = [NSTemporaryDirectory() stringByAppendingPathComponent:@"Fotosynth"];
-                [files createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
-            }
-
             NSDateFormatter* formatter = [NSDateFormatter new];
             formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
             formatter.dateFormat = @"yyyy-MM-dd 'at' HH.mm.ss";
             NSString* name = [NSString stringWithFormat:@"Fotosynth bounce %@.mp4", [formatter stringFromDate:[NSDate date]]];
-            return [folder stringByAppendingPathComponent:name].UTF8String;
+            return std::string([exportFolder() stringByAppendingPathComponent:name].UTF8String ?: "");
         }
     }
 

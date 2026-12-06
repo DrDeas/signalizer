@@ -68,9 +68,16 @@ namespace fotosynth
         /// Pass no more than samplesUntilNextPicture at a time.
         void addAudio(const float* left, const float* right, int numSamples);
 
-        /// Closes the file. `done` runs on the main thread when it is
+        /// Adds a line to "Fotosynth export log.txt" in ~/Movies/Fotosynth,
+        /// which records how every export began and ended.
+        static void log(const std::string& line);
+
+        /// True once the file writer has failed; the export cannot go on.
+        bool hasFailed() const;
+
+        /// Closes the file. `why` says what ended the export, for the log. `done` runs on the main thread when it is
         /// complete, with the file's path, or with an empty path and the reason.
-        void finish(std::function<void(std::string path, std::string error)> done);
+        void finish(const std::string& why, std::function<void(std::string path, std::string error)> done);
 
         double seconds() const;         ///< length of the song taken so far
         long long picturesDrawn() const;

@@ -147,7 +147,8 @@ namespace fotosynth
 
        #if JUCE_MAC
         bool processForExport(juce::AudioBuffer<float>&, int numChannels);
-        void finishExport(bool onlyIfStopped = false);
+        void finishExport(const char* why, bool onlyIfStopped = false);
+        void finishExportLocked(const char* why);
         bool exportHasStopped() const;
         void planExport();
 
