@@ -36,6 +36,10 @@
 /// Call after the renderer has drawn a frame, with the time it was drawn.
 - (void)captureFromRenderer:(FSRenderer*)renderer hostTime:(CFTimeInterval)hostTime;
 
+/// Takes in the audio that has arrived by `hostTime` without drawing a
+/// picture, and returns the time in the file that moment belongs at.
+- (double)advanceClockTo:(CFTimeInterval)hostTime;
+
 /// Ends the take. The completion runs on the main thread when the file is closed.
 - (void)stopAtHostTime:(CFTimeInterval)hostTime completion:(void (^)(NSURL* url, NSString* error))completion;
 

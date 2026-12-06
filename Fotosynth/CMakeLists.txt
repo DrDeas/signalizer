@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
-project(Fotosynth VERSION 0.12.1 LANGUAGES C CXX)
+project(Fotosynth VERSION 0.13.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,14 +51,16 @@ target_sources(Fotosynth PRIVATE
 
 if(APPLE)
     target_sources(Fotosynth PRIVATE
-        Source/Render/Renderer.mm Source/Render/VisualEngine.mm Source/Recording/Recorder.mm)
+        Source/Render/Renderer.mm Source/Render/VisualEngine.mm Source/Recording/Recorder.mm
+        Source/Recording/BounceExport.mm)
     # The Metal side is plain Objective-C++ with ARC; it includes no JUCE headers.
     set_source_files_properties(
         Source/Render/Renderer.mm Source/Render/VisualEngine.mm Source/Recording/Recorder.mm
+        Source/Recording/BounceExport.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Fotosynth PRIVATE
         "-framework Metal" "-framework MetalKit" "-framework QuartzCore" "-framework AppKit"
-        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework AppKit")
 endif()
 
 target_compile_definitions(Fotosynth PUBLIC
@@ -125,8 +127,9 @@ if(APPLE)
 
     # Measures, in a recorded file, how far the picture is from the sound.
     add_executable(FotosynthSyncCheck EXCLUDE_FROM_ALL
-        Tests/SyncCheck.mm Source/Render/Renderer.mm Source/Recording/Recorder.mm Source/Analysis/Analyzer.cpp)
-    set_source_files_properties(Tests/SyncCheck.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        Tests/SyncCheck.mm Source/Render/Renderer.mm Source/Recording/Recorder.mm Source/Recording/BounceExport.mm
+        Source/Analysis/Analyzer.cpp)
+    set_source_files_properties(Tests/SyncCheck.mm Source/Recording/BounceExport.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(FotosynthSyncCheck PRIVATE
         "-framework Metal" "-framework Foundation" "-framework QuartzCore"
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")

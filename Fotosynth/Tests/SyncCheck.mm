@@ -21,6 +21,7 @@
 #import <Metal/Metal.h>
 
 #import "../Source/Recording/Recorder.h"
+#include "../Source/Recording/BounceExport.h"
 #import "../Source/Render/Renderer.h"
 #include "../Source/Recording/RecordingSettings.h"
 #include "../Source/Analysis/Analyzer.h"
@@ -60,8 +61,13 @@ namespace
     {
         bool ok = false;
         int kicks = 0;
+        long long pictures = 0;  ///< pictures in the file
+        long long missing = 0;   ///< pictures an export could not write
+        double soundSeconds = 0.0;
         double meanOffset = 0.0, smallest = 0.0, largest = 0.0;
     };
+
+    Measurement measureFile(NSURL* url);
 
     /// Records one take with the given audio delay and block size, and measures the file.
     /// From `silentFrom` for `silentFor` seconds the host sends no audio at all,
@@ -146,6 +152,91 @@ namespace
             printf("FAIL  the take was not written: %s\n", stopError != nil ? stopError.UTF8String : "timed out");
             return result;
         }
+        return measureFile(url);
+    }
+
+    /// Exports the same kicks as a bounce would: no clock, audio handed over
+    /// in blocks as fast as they are taken, cut where each picture is due.
+    Measurement exportAndMeasure(double audioDelay, int blockSize, int framesPerSecond, NSURL* url)
+    {
+        Measurement result;
+        fotosynth::Analyzer analyzer;
+        analyzer.prepare(sampleRate);
+        fotosynth::Analyzer::Reading reading;
+
+        fotosynth::BounceExport::Settings settings;
+        settings.width = width;
+        settings.height = height;
+        settings.framesPerSecond = framesPerSecond;
+        settings.sampleRate = sampleRate;
+        settings.path = url.path.UTF8String;
+        settings.audioDelaySeconds = audioDelay;
+
+        fotosynth::BounceExport exporter;
+        std::string error;
+        if (! exporter.begin(settings, [&reading]
+            {
+                fotosynth::FrameInputs inputs;
+                inputs.level = reading.level;
+                inputs.bass = reading.bass;
+                inputs.mid = reading.mid;
+                inputs.high = reading.high;
+                inputs.kicks = reading.kicks;
+                inputs.kickStrength = reading.kickStrength;
+                inputs.accents = reading.accents;
+                inputs.react = 1.0f;
+                inputs.heat = 0.8f;
+                inputs.trails = 0.0f;
+                return inputs;
+            }, error))
+        {
+            printf("FAIL  could not start the export: %s\n", error.c_str());
+            return result;
+        }
+
+        const std::vector<float> audio = makeKicks();
+        for (size_t start = 0; start < audio.size(); start += (size_t) blockSize)
+        {
+            const int block = (int) std::min<size_t>((size_t) blockSize, audio.size() - start);
+            int offset = 0;
+            while (offset < block)
+            {
+                exporter.drawDuePictures();
+                const int piece = std::min(block - offset, std::max(1, exporter.samplesUntilNextPicture()));
+                analyzer.process(audio.data() + start + (size_t) offset, nullptr, piece);
+                reading = analyzer.reading();
+                exporter.addAudio(audio.data() + start + (size_t) offset, nullptr, piece);
+                offset += piece;
+            }
+        }
+        const long long missing = exporter.picturesMissing();
+
+        bool finished = false;
+        std::string stopError;
+        exporter.finish([&finished, &stopError](std::string, std::string message)
+        {
+            stopError = message;
+            finished = true;
+        });
+        for (int i = 0; i < 300 && ! finished; ++i)
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+        if (! finished || ! stopError.empty())
+        {
+            printf("FAIL  the export was not written: %s\n", stopError.empty() ? "timed out" : stopError.c_str());
+            return result;
+        }
+
+        result = measureFile(url);
+        result.missing = missing;
+        return result;
+    }
+}
+
+namespace
+{
+    Measurement measureFile(NSURL* url)
+    {
+        Measurement result;
 
         // ---- Read the file back.
         AVURLAsset* asset = [AVURLAsset URLAssetWithURL:url options:nil];
@@ -287,6 +378,8 @@ namespace
         }
 
         [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
+        result.pictures = (long long) frameTimes.size();
+        result.soundSeconds = (double) sound.size() / soundRate;
         if (result.kicks < 6)
         {
             printf("FAIL  only %d kicks could be measured\n", result.kicks);
@@ -344,6 +437,37 @@ int main(int argc, const char* argv[])
             const bool ok = std::fabs(m.meanOffset) < 0.020 && m.smallest > -0.035 && m.largest < 0.035;
             printf("%s  %s: picture is %+.1f ms from the sound (%+.1f to %+.1f over %d kicks)\n",
                    ok ? "ok  " : "FAIL", c.name, m.meanOffset * 1000.0, m.smallest * 1000.0, m.largest * 1000.0, m.kicks);
+            if (! ok)
+                ++failures;
+        }
+
+        // An export with the bounce: every picture is there, and sound and
+        // picture are in line, whatever the host's block size and the frame rate.
+        {
+            const Measurement raw = exportAndMeasure(0.0, 512, 60, url);
+            if (! raw.ok)
+                return 1;
+            printf("      export, no correction: picture is %+.1f ms from the sound (%+.1f to %+.1f over %d kicks)\n",
+                   raw.meanOffset * 1000.0, raw.smallest * 1000.0, raw.largest * 1000.0, raw.kicks);
+        }
+        struct ExportCase { int blockSize, framesPerSecond; };
+        for (const ExportCase c : { ExportCase { 512, 60 }, ExportCase { 4096, 60 }, ExportCase { 441, 30 } })
+        {
+            const Measurement m = exportAndMeasure(fotosynth::BounceExport::defaultAudioDelaySeconds, c.blockSize, c.framesPerSecond, url);
+            if (! m.ok)
+            {
+                ++failures;
+                continue;
+            }
+            // One picture for every frame of the song, the first at its very start.
+            const long long expected = (long long) std::ceil(seconds * c.framesPerSecond - 1.0e-6);
+            const double window = 1.0 / c.framesPerSecond;
+            const bool ok = std::fabs(m.meanOffset) < 0.015 && m.smallest > -0.012 - window && m.largest < 0.012 + window
+                         && m.pictures == expected && m.missing == 0;
+            printf("%s  export, %d-sample blocks at %d frames a second: picture is %+.1f ms from the sound (%+.1f to %+.1f over %d kicks); "
+                   "%lld of %lld pictures, %lld missing\n",
+                   ok ? "ok  " : "FAIL", c.blockSize, c.framesPerSecond, m.meanOffset * 1000.0, m.smallest * 1000.0, m.largest * 1000.0,
+                   m.kicks, m.pictures, expected, m.missing);
             if (! ok)
                 ++failures;
         }

@@ -41,6 +41,13 @@ the longer side), frame rate (60 or 30) and quality, and shows the resulting
 bit rate and size on disk. A take keeps
 running with the plugin window closed.
 
+Export with bounce (in the settings strip, plugin only) writes a video while
+the host bounces the song offline. Arm it, then bounce: Fotosynth counts the
+bounce's samples and draws one picture for each frame's worth of audio, so
+every frame is there at full size and sound and picture line up exactly, on
+any computer and at any bounce speed. The file goes to `~/Movies/Fotosynth`
+with the same size, frame rate and quality settings as a recording.
+
 Auto-change moves to a new look every 4, 8, 16 or 32 bars: the next preset,
 a shuffled preset, or a randomized look. It changes on the downbeat while the
 host plays and keeps time by the clock otherwise. A change of scene or
@@ -75,7 +82,8 @@ only targets this Mac's processor.
 - `Source/Presets/PresetManager.*` - built-in and user presets
 - `Source/Render/FlashGuard.h` - limits how often the picture can flash; tested in `Tests/`
 - `Source/Recording/Recorder.*` - writes the MP4; `AudioTap.h` carries audio to it without locks;
-  `RecordingSettings.h` holds the size, frame rate and bit-rate choices
+  `RecordingSettings.h` holds the size, frame rate and bit-rate choices;
+  `BounceExport.*` draws and writes a file sample by sample during an offline bounce
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/Renderer.*` - the Metal renderer: owns the picture, tied to no window
 - `Source/Render/VisualEngine.*` - the renderer plus its views and the output window, behind a plain C++ interface

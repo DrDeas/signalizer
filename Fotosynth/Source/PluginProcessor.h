@@ -15,8 +15,11 @@
 #include "Render/FrameInputs.h"
 
 #if JUCE_MAC
+ #include "Recording/BounceExport.h"
  #include "Render/VisualEngine.h"
 #endif
+
+#include <mutex>
 
 namespace fotosynth
 {
@@ -105,8 +108,27 @@ namespace fotosynth
         std::atomic<int> autoChangeEvery { 0 };
         std::atomic<int> autoChangeMode { 1 };
 
-        /// Everything the picture needs for one frame. Message thread.
-        FrameInputs currentFrameInputs();
+        /// Everything the picture needs for one frame. Called by the picture
+        /// on screen (message thread) with no argument, and by a bounce export
+        /// with the length of one of its frames in seconds.
+        FrameInputs currentFrameInputs(float exportFrameSeconds = 0.0f);
+
+        /// Export with the bounce: once armed, the next time the host bounces
+        /// offline a video of the picture is written beside it, drawn frame
+        /// by frame from the bounce's own audio. Message thread.
+        struct BounceStatus
+        {
+            bool available = false; ///< false in the standalone app and off the Mac
+            bool armed = false;
+            bool active = false;
+            double seconds = 0.0;   ///< length of the song exported so far
+            juce::String message;   ///< how the last export ended
+            int messageNumber = 0;  ///< goes up with each new message
+            bool hasFile = false;
+        };
+        void setBounceExportArmed(bool shouldBeArmed);
+        BounceStatus bounceStatus() const;
+        void revealLastBounce();
 
        #if JUCE_MAC
         /// The picture and its windows, made on first use. It outlives the
@@ -120,6 +142,37 @@ namespace fotosynth
         void timerCallback() override;
         void autoChangeNow();
 
+        void publishReading();
+        static void onMessageThread(std::function<void()>);
+
+       #if JUCE_MAC
+        bool processForExport(juce::AudioBuffer<float>&, int numChannels);
+        void finishExport();
+        void planExport();
+
+        // The export. The lock is only ever taken off the real-time path:
+        // by an offline bounce, and by the message thread.
+        std::mutex exportLock;
+        BounceExport exporter;
+        std::atomic<bool> exportArmed { false }, exportActive { false };
+        std::atomic<float> exportSeconds { 0.0f };
+        std::atomic<double> lastExportBlockTime { 0.0 };
+        std::atomic<int> planWidth { 1920 }, planHeight { 1080 }, planRate { 60 };
+        std::int64_t exportSlot = 0;
+        bool exportHaveSlot = false;
+        double exportFreeSamples = 0.0;
+
+        struct BounceReport
+        {
+            std::mutex lock;
+            juce::String message, path;
+            int messageNumber = 0;
+        };
+        std::shared_ptr<BounceReport> bounceReport { std::make_shared<BounceReport>() };
+       #endif
+
+        std::mutex audioDataLock; ///< the spectrum is read by the screen and by an export
+
         // Auto-change, on the message thread.
         std::int64_t lastChangeSlot = 0;
         bool haveChangeSlot = false;
@@ -131,7 +184,7 @@ namespace fotosynth
         ScopeBuffer scopeBuffer; ///< the newest audio, for scenes that draw it
 
         // Message thread: the spectrum, worked out only while a scene shows it.
-        void fillAudioData(FrameInputs&);
+        void fillAudioData(FrameInputs&, float exportFrameSeconds);
         SpectrumAnalyzer spectrum;
         std::vector<float> scopeLeft, scopeRight, scopeMono;
         double spectrumRate = 0.0;

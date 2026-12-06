@@ -128,6 +128,7 @@ namespace fotosynth
             std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> frameAttachment;
             juce::TextEditor customAspectEditor;
             juce::Slider qualitySlider;
+            juce::TextButton exportButton { "Export with bounce" };
             juce::ToggleButton flashGuardButton { "Flash guard" };
             std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
             juce::String shownEstimate;
@@ -160,6 +161,10 @@ namespace fotosynth
         ResizeGrip resizeGrip { *this };
         ControlsStrip controls;
         SettingsStrip settings;
+
+        int shownBounceMessage = 0;      ///< the number of the last export message seen
+        bool newestMessageIsBounce = false;
+        juce::String shownTakeMessage;
 
         juce::String rendererNote;
         juce::String statusText;

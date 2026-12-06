@@ -56,15 +56,37 @@ namespace fotosynth
                                      fotosynth.recordQuality.load(), error);
                 }
             };
-            controls.onShowRecording = [this] { fotosynth.visualEngine().revealLastRecording(); };
+            // The message line and the Show button serve the newest file,
+            // whether a recording made it or an export with the bounce.
+            shownBounceMessage = fotosynth.bounceStatus().messageNumber;
+            controls.onShowRecording = [this]
+            {
+                if (newestMessageIsBounce)
+                    fotosynth.revealLastBounce();
+                else
+                    fotosynth.visualEngine().revealLastRecording();
+            };
             controls.recordingState = [this]
             {
                 const auto status = fotosynth.visualEngine().recordingStatus();
+                const auto bounce = fotosynth.bounceStatus();
+                const juce::String takeMessage(status.message);
+                if (bounce.messageNumber != shownBounceMessage)
+                {
+                    shownBounceMessage = bounce.messageNumber;
+                    newestMessageIsBounce = true;
+                }
+                else if (takeMessage != shownTakeMessage)
+                {
+                    newestMessageIsBounce = false;
+                }
+                shownTakeMessage = takeMessage;
+
                 ControlsStrip::Recording state;
                 state.active = status.recording;
                 state.seconds = status.seconds;
-                state.message = juce::String(status.message);
-                state.hasFile = status.hasFile;
+                state.message = newestMessageIsBounce ? bounce.message : takeMessage;
+                state.hasFile = newestMessageIsBounce ? bounce.hasFile : status.hasFile;
                 return state;
             };
         }
@@ -493,6 +515,20 @@ namespace fotosynth
         addAndMakeVisible(flashGuardButton);
         flashGuardAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(parameters, ParamID::flashGuard, flashGuardButton);
 
+        exportButton.setTooltip("Arm this, then bounce the song offline in your host. Fotosynth writes a video beside the bounce, "
+                                "to Movies/Fotosynth: every frame drawn, at the recording size, frame rate and quality above, "
+                                "and in step with the sound to the sample.");
+        exportButton.setClickingTogglesState(false);
+        exportButton.onClick = [this]
+        {
+            const auto status = owner.bounceStatus();
+            if (! status.active)
+                owner.setBounceExportArmed(! status.armed);
+            refresh(false);
+        };
+        addChildComponent(exportButton);
+        exportButton.setVisible(owner.bounceStatus().available);
+
         // Auto-change: a new look every so many bars.
         styleLabel(changeLabel, "Auto-change");
         styleLabel(changeModeLabel, "Change to");
@@ -580,6 +616,24 @@ namespace fotosynth
         rateBox.setEnabled(! recording);
         qualitySlider.setEnabled(! recording);
         showEstimate();
+
+        const auto bounce = owner.bounceStatus();
+        if (bounce.active)
+        {
+            const int total = (int) bounce.seconds;
+            exportButton.setButtonText("Exporting " + juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2));
+            exportButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffb3261e));
+        }
+        else if (bounce.armed)
+        {
+            exportButton.setButtonText("Armed: bounce now");
+            exportButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff9a6a00));
+        }
+        else
+        {
+            exportButton.setButtonText("Export with bounce");
+            exportButton.removeColour(juce::TextButton::buttonColourId);
+        }
     }
 
     void FotosynthEditor::SettingsStrip::paint(juce::Graphics& g)
@@ -626,6 +680,11 @@ namespace fotosynth
         column(bottom, 160, changeModeLabel, changeModeBox);
         flashGuardButton.setBounds(bottom.removeFromRight(112).removeFromBottom(22));
         bottom.removeFromRight(gap);
+        if (exportButton.isVisible())
+        {
+            exportButton.setBounds(bottom.removeFromRight(150).removeFromBottom(22));
+            bottom.removeFromRight(gap);
+        }
         changeNote.setBounds(bottom.removeFromBottom(22));
     }
 

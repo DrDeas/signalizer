@@ -33,6 +33,24 @@ namespace fotosynth
     FotosynthProcessor::~FotosynthProcessor()
     {
         stopTimer();
+       #if JUCE_MAC
+        finishExport();
+       #endif
+    }
+
+    void FotosynthProcessor::onMessageThread(std::function<void()> work)
+    {
+        auto* messages = juce::MessageManager::getInstanceWithoutCreating();
+        if (messages == nullptr || messages->isThisTheMessageThread())
+        {
+            work();
+            return;
+        }
+        // Wait for it, but not for ever: a host may be holding its main
+        // thread until the bounce is done.
+        auto done = std::make_shared<juce::WaitableEvent>();
+        juce::MessageManager::callAsync([work = std::move(work), done] { work(); done->signal(); });
+        done->wait(1500);
     }
 
     void FotosynthProcessor::autoChangeNow()
@@ -50,6 +68,21 @@ namespace fotosynth
         const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
         const double dt = lastTimerTime > 0.0 ? juce::jlimit(0.0, 1.0, now - lastTimerTime) : 0.0;
         lastTimerTime = now;
+
+       #if JUCE_MAC
+        if (exportActive.load())
+        {
+            // The bounce is over when the host leaves its offline mode, or
+            // simply stops sending audio.
+            if (! isNonRealtime() || AudioTap::now() - lastExportBlockTime.load() > 2.0)
+                finishExport();
+            haveChangeSlot = false;
+            freeRunSeconds = 0.0;
+            return; // an export changes looks itself, by the song's own bars
+        }
+        if (exportArmed.load())
+            planExport();
+       #endif
 
         const int bars = autoChangeBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())];
         if (bars == 0)
@@ -88,7 +121,7 @@ namespace fotosynth
         }
     }
 
-    FrameInputs FotosynthProcessor::currentFrameInputs()
+    FrameInputs FotosynthProcessor::currentFrameInputs(float exportFrameSeconds)
     {
         const auto relaxed = std::memory_order_relaxed;
         FrameInputs inputs;
@@ -115,12 +148,14 @@ namespace fotosynth
         inputs.aspect = aspect < 0.0f ? juce::jlimit(minCustomAspect, maxCustomAspect, customAspect.load(relaxed)) : aspect;
 
         if (scenes[juce::jlimit(0, numScenes - 1, inputs.scene)].usesAudioData)
-            fillAudioData(inputs);
+            fillAudioData(inputs, exportFrameSeconds);
         return inputs;
     }
 
-    void FotosynthProcessor::fillAudioData(FrameInputs& inputs)
+    void FotosynthProcessor::fillAudioData(FrameInputs& inputs, float exportFrameSeconds)
     {
+        const std::lock_guard<std::mutex> guard(audioDataLock);
+
         const int window = SpectrumAnalyzer::fftSize;
         const int points = FrameInputs::audioDataPoints;
         scopeLeft.resize((size_t) window);
@@ -136,10 +171,27 @@ namespace fotosynth
             spectrumRate = rate;
             spectrum.prepare(rate);
         }
-        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
-        const float dt = lastSpectrumTime > 0.0 ? (float) juce::jlimit(0.0, 0.25, now - lastSpectrumTime) : 1.0f / 60.0f;
-        lastSpectrumTime = now;
-        spectrum.process(scopeMono.data(), dt);
+        if (exportFrameSeconds > 0.0f)
+        {
+            // An export moves the spectrum on by its own frames, not by the clock.
+            spectrum.process(scopeMono.data(), exportFrameSeconds);
+            lastSpectrumTime = 0.0;
+        }
+        else
+        {
+            bool exporting = false;
+           #if JUCE_MAC
+            exporting = exportActive.load();
+           #endif
+            // While an export runs the screen only looks at the spectrum; the export moves it.
+            if (! exporting)
+            {
+                const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+                const float dt = lastSpectrumTime > 0.0 ? (float) juce::jlimit(0.0, 0.25, now - lastSpectrumTime) : 1.0f / 60.0f;
+                lastSpectrumTime = now;
+                spectrum.process(scopeMono.data(), dt);
+            }
+        }
 
         static_assert(SpectrumAnalyzer::numBands == FrameInputs::audioDataPoints, "one spectrum band per point");
         std::copy(spectrum.bands(), spectrum.bands() + points, inputs.spectrum);
@@ -204,6 +256,14 @@ namespace fotosynth
         const int numSamples = buffer.getNumSamples();
         const int numChannels = juce::jmin(getTotalNumInputChannels(), buffer.getNumChannels());
 
+       #if JUCE_MAC
+        // Only an offline bounce with an export armed takes this path.
+        if (isNonRealtime() && numChannels > 0 && numSamples > 0
+            && (exportArmed.load(std::memory_order_relaxed) || exportActive.load(std::memory_order_relaxed))
+            && processForExport(buffer, numChannels))
+            return;
+       #endif
+
         if (numChannels > 0 && numSamples > 0)
         {
             analyzer.process(buffer.getReadPointer(0),
@@ -219,22 +279,212 @@ namespace fotosynth
                           numChannels > 1 ? buffer.getReadPointer(1) : nullptr,
                           numSamples, AudioTap::now());
 
-            const auto& reading = analyzer.reading();
-            const auto relaxed = std::memory_order_relaxed;
-            snapshot.level.store(reading.level, relaxed);
-            snapshot.bass.store(reading.bass, relaxed);
-            snapshot.mid.store(reading.mid, relaxed);
-            snapshot.high.store(reading.high, relaxed);
-            snapshot.kickStrength.store(reading.kickStrength, relaxed);
-            snapshot.lastGapSeconds.store(reading.lastGapSeconds, relaxed);
-            snapshot.lastAccentReason.store(reading.lastAccentReason, relaxed);
-            snapshot.kicks.store(reading.kicks, relaxed);
-            snapshot.accents.store(reading.accents, relaxed);
+            publishReading();
         }
 
         readHostTimeline();
         snapshot.blocks.fetch_add(1, std::memory_order_relaxed);
     }
+
+    void FotosynthProcessor::publishReading()
+    {
+        const auto& reading = analyzer.reading();
+        const auto relaxed = std::memory_order_relaxed;
+        snapshot.level.store(reading.level, relaxed);
+        snapshot.bass.store(reading.bass, relaxed);
+        snapshot.mid.store(reading.mid, relaxed);
+        snapshot.high.store(reading.high, relaxed);
+        snapshot.kickStrength.store(reading.kickStrength, relaxed);
+        snapshot.lastGapSeconds.store(reading.lastGapSeconds, relaxed);
+        snapshot.lastAccentReason.store(reading.lastAccentReason, relaxed);
+        snapshot.kicks.store(reading.kicks, relaxed);
+        snapshot.accents.store(reading.accents, relaxed);
+    }
+
+   #if JUCE_MAC
+    void FotosynthProcessor::planExport()
+    {
+        // The file takes the picture's shape: the Frame setting, or with
+        // Frame set to Window, the shape of the picture now on screen.
+        const auto relaxed = std::memory_order_relaxed;
+        const int shape = juce::jlimit(0, numFrameShapes - 1, juce::roundToInt(lookValues[10]->load(relaxed)));
+        double aspect = frameShapes[shape].aspect;
+        if (aspect < 0.0)
+            aspect = juce::jlimit(minCustomAspect, maxCustomAspect, customAspect.load(relaxed));
+        if (aspect == 0.0)
+        {
+            aspect = 16.0 / 9.0;
+            if (engine != nullptr)
+            {
+                const auto stats = engine->stats();
+                if (stats.pixelWidth > 0 && stats.pixelHeight > 0)
+                    aspect = (double) stats.pixelWidth / (double) stats.pixelHeight;
+            }
+        }
+        int width = 0, height = 0;
+        recordDimensions(aspect, recordLongEdges[juce::jlimit(0, numRecordSizes - 1, recordSize.load())], width, height);
+        planWidth.store(width);
+        planHeight.store(height);
+        planRate.store(recordFrameRates[juce::jlimit(0, numRecordFrameRates - 1, recordRate.load())]);
+    }
+
+    void FotosynthProcessor::setBounceExportArmed(bool shouldBeArmed)
+    {
+        if (shouldBeArmed)
+            planExport();
+        exportArmed.store(shouldBeArmed);
+    }
+
+    FotosynthProcessor::BounceStatus FotosynthProcessor::bounceStatus() const
+    {
+        BounceStatus status;
+        status.available = wrapperType != wrapperType_Standalone;
+        status.armed = exportArmed.load();
+        status.active = exportActive.load();
+        status.seconds = exportSeconds.load();
+        const std::lock_guard<std::mutex> guard(bounceReport->lock);
+        status.message = bounceReport->message;
+        status.messageNumber = bounceReport->messageNumber;
+        status.hasFile = bounceReport->path.isNotEmpty();
+        return status;
+    }
+
+    void FotosynthProcessor::revealLastBounce()
+    {
+        juce::String path;
+        {
+            const std::lock_guard<std::mutex> guard(bounceReport->lock);
+            path = bounceReport->path;
+        }
+        BounceExport::revealInFinder(path.toStdString());
+    }
+
+    void FotosynthProcessor::finishExport()
+    {
+        const std::lock_guard<std::mutex> guard(exportLock);
+        if (! exporter.isRunning())
+        {
+            exportActive.store(false);
+            return;
+        }
+
+        const long long missing = exporter.picturesMissing();
+        const double length = exporter.seconds();
+        // The report outlives this plugin if the host removes it before the file is closed.
+        exporter.finish([report = bounceReport, missing, length](std::string path, std::string error)
+        {
+            const std::lock_guard<std::mutex> reportGuard(report->lock);
+            if (path.empty())
+            {
+                report->message = "Export failed: " + juce::String(error);
+            }
+            else
+            {
+                const int total = (int) std::lround(length);
+                report->path = juce::String(path);
+                report->message = "Exported " + juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2)
+                                + " with the bounce to " + juce::File(report->path).getParentDirectory().getFullPathName()
+                                      .replace(juce::File::getSpecialLocation(juce::File::userHomeDirectory).getFullPathName(), "~");
+                if (missing > 0)
+                    report->message << " (" << juce::String(missing) << " frames are missing)";
+            }
+            ++report->messageNumber;
+        });
+        exportActive.store(false);
+        exportArmed.store(false); // one bounce, one file
+    }
+
+    bool FotosynthProcessor::processForExport(juce::AudioBuffer<float>& buffer, int numChannels)
+    {
+        const std::lock_guard<std::mutex> guard(exportLock);
+        const int numSamples = buffer.getNumSamples();
+
+        if (! exporter.isRunning())
+        {
+            if (! exportArmed.load())
+                return false;
+
+            BounceExport::Settings settings;
+            settings.width = planWidth.load();
+            settings.height = planHeight.load();
+            settings.framesPerSecond = planRate.load();
+            settings.quality = recordQuality.load();
+            settings.sampleRate = getSampleRate();
+            settings.path = BounceExport::newFilePath();
+            const float frameSeconds = 1.0f / (float) settings.framesPerSecond;
+
+            std::string error;
+            if (! exporter.begin(settings, [this, frameSeconds] { return currentFrameInputs(frameSeconds); }, error))
+            {
+                const std::lock_guard<std::mutex> reportGuard(bounceReport->lock);
+                bounceReport->message = "Export failed: " + juce::String(error);
+                ++bounceReport->messageNumber;
+                exportArmed.store(false);
+                return false;
+            }
+            exportHaveSlot = false;
+            exportFreeSamples = 0.0;
+            exportActive.store(true);
+        }
+
+        // Auto-change, by the song's own bars rather than the clock.
+        readHostTimeline();
+        const auto relaxed = std::memory_order_relaxed;
+        const int bars = autoChangeBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())];
+        if (bars > 0)
+        {
+            bool change = false;
+            if (snapshot.hasTimeline.load(relaxed))
+            {
+                const std::int64_t bar = snapshot.barIndex.load(relaxed);
+                const std::int64_t slot = bar >= 0 ? bar / bars : -((-bar + bars - 1) / bars);
+                change = exportHaveSlot && slot != exportSlot;
+                exportSlot = slot;
+                exportHaveSlot = true;
+                exportFreeSamples = 0.0;
+            }
+            else
+            {
+                const float bpm = snapshot.bpm.load(relaxed);
+                const double barSeconds = 240.0 / (bpm >= 30.0f ? (double) bpm : 120.0);
+                exportFreeSamples += numSamples;
+                if (exportFreeSamples >= barSeconds * bars * getSampleRate())
+                {
+                    exportFreeSamples = 0.0;
+                    change = true;
+                }
+                exportHaveSlot = false;
+            }
+            if (change)
+                onMessageThread([this] { autoChangeNow(); });
+        }
+
+        // The audio goes through in pieces that end where a picture is due,
+        // so each picture is drawn from exactly what the song has played by then.
+        const float* left = buffer.getReadPointer(0);
+        const float* right = numChannels > 1 ? buffer.getReadPointer(1) : nullptr;
+        int offset = 0;
+        while (offset < numSamples)
+        {
+            exporter.drawDuePictures();
+            const int piece = juce::jmin(numSamples - offset, juce::jmax(1, exporter.samplesUntilNextPicture()));
+            analyzer.process(left + offset, right != nullptr ? right + offset : nullptr, piece);
+            scopeBuffer.push(left + offset, right != nullptr ? right + offset : nullptr, piece);
+            publishReading();
+            exporter.addAudio(left + offset, right != nullptr ? right + offset : nullptr, piece);
+            offset += piece;
+        }
+
+        exportSeconds.store((float) exporter.seconds(), relaxed);
+        lastExportBlockTime.store(AudioTap::now());
+        snapshot.blocks.fetch_add(1, relaxed);
+        return true;
+    }
+   #else
+    void FotosynthProcessor::setBounceExportArmed(bool) {}
+    FotosynthProcessor::BounceStatus FotosynthProcessor::bounceStatus() const { return {}; }
+    void FotosynthProcessor::revealLastBounce() {}
+   #endif
 
     void FotosynthProcessor::readHostTimeline()
     {
