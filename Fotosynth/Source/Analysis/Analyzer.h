@@ -63,12 +63,13 @@ namespace fotosynth
 
         static float coefficient(double seconds, double sampleRate);
         void follow(Band& band, float rectified) const;
-        void detectKick(float lowRectified);
+        void detectKick(float lowRectified, float punchRectified);
 
         Reading current;
         double rate = 48000.0;
 
         Biquad low1, low2, midHigh, midHigh2, midLow, midLow2, high1, high2;
+        Biquad punchHigh1, punchHigh2, punchLow; ///< about 100 to 300 Hz: where a kick starts, above a sub bass
         Band bassBand, midBand, highBand;
         float levelEnvelope = 0.0f;
 
@@ -76,6 +77,7 @@ namespace fotosynth
 
         // Kick detection, on the low band.
         float kickFast = 0, kickSlow = 0;
+        float punchFast = 0, punchSlow = 0;
         float kickFastAttack = 0, kickFastRelease = 0, kickSlowCoefficient = 0;
         bool armed = true;
         int holdRemaining = 0, holdLength = 0;

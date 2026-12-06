@@ -135,6 +135,25 @@ int main()
               "kicks still found over a sustained sub bass: got " + to_string(r.kicks));
     }
 
+    // A held sub bass as loud as the kicks, or louder, at pitches that beat
+    // against the kick's own: every kick is found and none is imagined. The
+    // one extra hit allowed is the bass note's own sudden start.
+    for (double subHz : { 40.0, 47.0, 55.0, 63.0, 70.0 })
+    {
+        for (float subGain : { 0.35f, 0.7f, 1.0f, 1.4f })
+        {
+            Signal signal(48000.0, 17.0);
+            signal.addSine(subHz, 0.6f * subGain);
+            signal.addSine(440.0, 0.08f);
+            for (int beat = 0; beat < 32; ++beat)
+                signal.addKick(1.0 + beat * 60.0 / 128.0, 0.6f);
+            const auto r = run(signal);
+            check(r.kicks == 32 || r.kicks == 33,
+                  "32 kicks over a " + to_string((int) subHz) + " Hz bass at " + to_string((int) (subGain * 100.0f))
+                  + "% of their level: got " + to_string(r.kicks));
+        }
+    }
+
     {
         Signal silence(48000.0, 4.0);
         const auto r = run(silence);

@@ -94,3 +94,11 @@ only targets this Mac's processor.
 - `Source/Render/Palettes.h` - the colour palettes
 - `Tools/preview/` - renders the shaders in a browser (WebGL), to check the look without a Mac
 - `scripts/build-mac.sh` - build, sign, install and validate
+
+## To check later
+
+- The free-space check added in 0.13.3 has not been tried against a nearly
+  full disk. With little space free, Record and Export with bounce should
+  refuse to start and say "the disk is nearly full". If the disk fills during
+  a take, the message should read "Export failed" or "Recording failed" with
+  the reason, and `~/Movies/Fotosynth/Fotosynth export log.txt` should show it.

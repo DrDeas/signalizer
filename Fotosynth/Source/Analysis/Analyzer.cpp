@@ -74,7 +74,10 @@ namespace fotosynth
         midLow2.setLowPass(rate, 2500.0);
         high1.setHighPass(rate, 2500.0);
         high2.setHighPass(rate, 2500.0);
-        for (auto* filter : { &low1, &low2, &midHigh, &midHigh2, &midLow, &midLow2, &high1, &high2 })
+        punchHigh1.setHighPass(rate, 100.0);
+        punchHigh2.setHighPass(rate, 100.0);
+        punchLow.setLowPass(rate, 300.0);
+        for (auto* filter : { &low1, &low2, &midHigh, &midHigh2, &midLow, &midLow2, &high1, &high2, &punchHigh1, &punchHigh2, &punchLow })
             filter->reset();
 
         attack = coefficient(0.003, rate);
@@ -93,6 +96,7 @@ namespace fotosynth
         bassBand = midBand = highBand = Band {};
         levelEnvelope = 0;
         kickFast = kickSlow = 0;
+        punchFast = punchSlow = 0;
         armed = true;
         holdRemaining = 0;
         holdPeak = 0;
@@ -111,11 +115,15 @@ namespace fotosynth
         band.reference = std::max(band.envelope, band.reference * referenceDecay);
     }
 
-    void Analyzer::detectKick(float lowRectified)
+    void Analyzer::detectKick(float lowRectified, float punchRectified)
     {
         const float c = lowRectified > kickFast ? kickFastAttack : kickFastRelease;
         kickFast = lowRectified + (kickFast - lowRectified) * c;
         kickSlow = kickFast + (kickSlow - kickFast) * kickSlowCoefficient;
+
+        const float pc = punchRectified > punchFast ? kickFastAttack : kickFastRelease;
+        punchFast = punchRectified + (punchFast - punchRectified) * pc;
+        punchSlow = punchFast + (punchSlow - punchFast) * kickSlowCoefficient;
 
         if (samplesSinceKick < restGap * 8)
             ++samplesSinceKick;
@@ -170,7 +178,14 @@ namespace fotosynth
 
         if (armed)
         {
-            const bool rising = kickFast > kickSlow * 1.3f + 0.05f * reference;
+            // A kick starts higher than it rings: its first milliseconds sit
+            // around 100 to 300 Hz, above any sub bass. A held bass note can
+            // hide a kick in the low band (the two cancel as often as they
+            // add) and two low notes beating can imitate one there, so the
+            // start of a hit is looked for in that upper band, and the low
+            // band only has to show that there is bass at all.
+            const bool rising = punchFast > punchSlow * 1.5f + 0.15f * reference
+                             || (kickFast > kickSlow * 1.3f + 0.05f * reference && punchFast > punchSlow * 1.3f);
             // Loud enough to matter, both absolutely and beside the other
             // bands: the faint low thump of a mid-range note starting is not a kick.
             const float loudest = std::max({ bassBand.reference, midBand.reference, highBand.reference });
@@ -182,7 +197,7 @@ namespace fotosynth
                 holdPeak = kickFast;
             }
         }
-        else if (kickFast < kickSlow * 1.1f)
+        else if (kickFast < kickSlow * 1.1f || punchFast < punchSlow * 1.1f)
         {
             armed = true;
         }
@@ -207,7 +222,7 @@ namespace fotosynth
             follow(bassBand, lowRectified);
             follow(midBand, std::fabs(mid));
             follow(highBand, std::fabs(high));
-            detectKick(lowRectified);
+            detectKick(lowRectified, std::fabs(punchLow.tick(punchHigh2.tick(punchHigh1.tick(x)))));
 
             const float magnitude = std::fabs(x);
             levelEnvelope = magnitude > levelEnvelope ? magnitude : levelEnvelope * levelRelease;
