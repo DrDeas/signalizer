@@ -3456,16 +3456,27 @@ static float4 sceneGlyphs(float2 uv, Uniforms u)
     float2 p = float2((uv.x - 0.5) * aspect, uv.y);
     float density = 0.6 + 1.0 * u.chaos;
 
+    // The pump: each kick pushes the rain out from the middle of the picture
+    // and lets it settle back, the nearest sheet furthest; the bass swells its light.
+    float2 middle = float2(0.0, 0.5);
+    float pump = u.kick * u.react;
+    float2 pNear = middle + (p - middle) * (1.0 - 0.10 * pump);
+    float2 pMiddle = middle + (p - middle) * (1.0 - 0.05 * pump);
+    float2 pFar = middle + (p - middle) * (1.0 - 0.02 * pump);
+    float swell = 0.70 + 0.75 * u.bass * u.react + 0.55 * pump;
+
     // Three sheets of rain, the further ones finer and dimmer.
-    float far = glyphsLayer(p + float2(0.37, 0.0), u, 70.0 * density, 3.0, 9.0);
-    float middle = glyphsLayer(p + float2(0.11, 0.0), u, 42.0 * density, 2.0, 12.0);
-    float near = glyphsLayer(p, u, 24.0 * density, 1.0, 16.0);
+    float far = glyphsLayer(pFar + float2(0.37, 0.0), u, 70.0 * density, 3.0, 9.0);
+    float between = glyphsLayer(pMiddle + float2(0.11, 0.0), u, 42.0 * density, 2.0, 12.0);
+    float near = glyphsLayer(pNear, u, 24.0 * density, 1.0, 16.0);
 
     float3 body = mix(u.palette[2].rgb, u.palette[3].rgb, 0.6);
     float3 colour = u.palette[0].rgb;
-    colour += body * far * 0.22;
-    colour += body * middle * 0.50;
-    colour += mix(body, u.palette[4].rgb, clamp(near - 0.9, 0.0, 1.0)) * near * (0.85 + 0.5 * u.mid * u.react);
+    colour += body * far * 0.22 * swell;
+    colour += body * between * 0.50 * swell;
+    colour += mix(body, u.palette[4].rgb, clamp(near - 0.9, 0.0, 1.0)) * near * (0.85 + 0.5 * u.mid * u.react) * swell;
+    // On the kick itself, a glow rises behind the rain and fades.
+    colour += body * 0.16 * pump * (1.0 - 1.2 * length(p - middle));
     // A kick sweeps a brighter band down the rain.
     colour *= 1.0 + 1.3 * u.kick * u.react * exp(-abs(uv.y - (1.0 - u.kick)) * 6.0);
     colour += u.palette[4].rgb * near * 0.3 * u.high * u.react;

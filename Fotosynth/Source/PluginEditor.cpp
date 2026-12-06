@@ -376,7 +376,24 @@ namespace fotosynth
 
         // Your own presets first, then the built-in ones under the group
         // their scene belongs to. An item's id is its place in menuNames plus one.
-        const auto addGroup = [this, root](const juce::String& heading, const juce::StringArray& names)
+        // A favorite carries a star wherever it is listed.
+        const auto item = [this](int id, const juce::String& name)
+        {
+            juce::PopupMenu::Item entry(name);
+            entry.setID(id);
+            if (presets.isFavourite(name))
+            {
+                juce::Path star;
+                star.addStar({ 0.0f, 0.0f }, 5, 4.2f, 10.0f);
+                auto mark = std::make_unique<juce::DrawablePath>();
+                mark->setPath(star);
+                mark->setFill(colours::notice);
+                entry.setImage(std::move(mark));
+            }
+            return entry;
+        };
+
+        const auto addGroup = [this, root, &item](const juce::String& heading, const juce::StringArray& names)
         {
             if (names.isEmpty())
                 return;
@@ -384,7 +401,7 @@ namespace fotosynth
             for (const auto& name : names)
             {
                 menuNames.add(name);
-                group.addItem(menuNames.size(), name);
+                group.addItem(item(menuNames.size(), name));
             }
             root->addSubMenu(heading, group);
         };
@@ -412,13 +429,13 @@ namespace fotosynth
             juce::PopupMenu group;
             for (const auto& name : favourites)
                 if (const int index = menuNames.indexOf(name); index >= 0)
-                    group.addItem(index + 1, name);
+                    group.addItem(item(index + 1, name));
             // First in the menu: rebuild the root with it at the top.
             juce::PopupMenu rebuilt;
             rebuilt.addSubMenu("Favorites", group);
             rebuilt.addSeparator();
-            for (juce::PopupMenu::MenuItemIterator item(*root); item.next();)
-                rebuilt.addItem(item.getItem());
+            for (juce::PopupMenu::MenuItemIterator each(*root); each.next();)
+                rebuilt.addItem(each.getItem());
             *root = rebuilt;
         }
 

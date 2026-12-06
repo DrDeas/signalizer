@@ -34,7 +34,7 @@ namespace fotosynth
         unit(ParamID::chaos, "Chaos", 0.5f);
         unit(ParamID::trails, "Trails", 0.3f);
         unit(ParamID::heat, "Heat", 0.5f);
-        unit(ParamID::vignette, "Vignette", 0.3f);
+        unit(ParamID::vignette, "Vignette", 0.0f);
 
         // 0 off, 1 mirror, 2 quad, 3 to 12 kaleidoscope segments.
         layout.add(std::make_unique<juce::AudioParameterInt>(

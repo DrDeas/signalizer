@@ -199,7 +199,7 @@ namespace fotosynth
 
     void Look::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
                                  bool isHighlighted, bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String&,
-                                 const juce::Drawable*, const juce::Colour*)
+                                 const juce::Drawable* icon, const juce::Colour*)
     {
         if (isSeparator)
         {
@@ -224,7 +224,14 @@ namespace fotosynth
         }
         g.setColour(ink);
         g.setFont(getPopupMenuFont());
-        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu ? 18 : 6), juce::Justification::centredLeft, true);
+        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu || icon != nullptr ? 22 : 6), juce::Justification::centredLeft, true);
+
+        if (icon != nullptr && ! hasSubMenu)
+        {
+            // A mark at the end of the row: a star, for a favorite.
+            icon->drawWithin(g, juce::Rectangle<float>(11.0f, 11.0f).withCentre({ (float) row.getRight() - 12.0f, (float) row.getCentreY() }),
+                             juce::RectanglePlacement::centred, lit ? 0.9f : 1.0f);
+        }
 
         if (hasSubMenu)
         {
