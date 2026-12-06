@@ -48,7 +48,7 @@ mains = {
 # portable body is sceneDrift), and for a scene drawn as points its vertex
 # function and how many points. A scene's uv has its origin at the top left,
 # as in Metal, so it is flipped here.
-scene_rows = re.findall(r'\{ "(\w+)",\s*"fs_scene_(\w+)",\s*(nullptr|"\w+"),\s*(\d+),\s*(true|false)\s*\}',
+scene_rows = re.findall(r'\{ "(\w+)",\s*"fs_scene_(\w+)",\s*(nullptr|"\w+"),\s*(\d+),\s*(true|false)[^}]*\}',
                         (root / "Source/Render/Scenes.h").read_text())
 shaders = {k: prelude + "\nvoid main() { " + v + " }\n" for k, v in mains.items()}
 scenes = []

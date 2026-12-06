@@ -98,7 +98,8 @@ int main(int argc, const char* argv[])
                                                          + 0.3f * std::exp(-std::pow((x - 0.45f) / 0.18f, 2.0f)));
                     inputs.spectrumPeaks[i] = std::fmin(1.0f, inputs.spectrum[i] + 0.06f);
                     inputs.waveformLeft[i] = 0.5f * std::sin(x * 14.0f + t * 20.0f) + 0.2f * std::sin(x * 61.0f + t * 31.0f);
-                    inputs.waveformRight[i] = inputs.waveformLeft[i];
+                    // The right channel a little out of step with the left, so the stereo picture opens up.
+                    inputs.waveformRight[i] = 0.5f * std::sin(x * 14.0f + t * 20.0f + 0.9f) + 0.2f * std::sin(x * 47.0f + t * 31.0f);
                 }
                 return inputs;
             }];

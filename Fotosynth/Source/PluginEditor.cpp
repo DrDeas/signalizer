@@ -8,6 +8,7 @@
 #include "Recording/RecordingSettings.h"
 #include "Render/Frames.h"
 #include "Render/Palettes.h"
+#include "Render/Scenes.h"
 
 namespace fotosynth
 {
@@ -322,7 +323,25 @@ namespace fotosynth
             addAndMakeVisible(menu.box);
             menu.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, id, menu.box);
         };
-        setUpMenu(sceneMenu, ParamID::scene, "Scene");
+        // The scenes, under a heading for each group. An item's id is its scene's number plus one.
+        styleLabel(sceneMenu.label, "Scene");
+        for (int group = 0; group < numSceneGroups; ++group)
+        {
+            sceneMenu.box.addSectionHeading(sceneGroupNames[group]);
+            for (int i = 0; i < numScenes; ++i)
+                if ((int) scenes[i].group == group)
+                    sceneMenu.box.addItem(scenes[i].name, i + 1);
+        }
+        addAndMakeVisible(sceneMenu.box);
+        sceneAttachment = std::make_unique<juce::ParameterAttachment>(
+            *parameters.getParameter(ParamID::scene),
+            [this](float value) { sceneMenu.box.setSelectedId(juce::roundToInt(value) + 1, juce::dontSendNotification); });
+        sceneMenu.box.onChange = [this]
+        {
+            if (sceneMenu.box.getSelectedId() > 0)
+                sceneAttachment->setValueAsCompleteGesture((float) (sceneMenu.box.getSelectedId() - 1));
+        };
+        sceneAttachment->sendInitialUpdate();
         setUpMenu(paletteMenu, ParamID::palette, "Palette");
         paletteMenu.box.onChange = [this] { repaint(); }; // the colour chips beside its caption
 

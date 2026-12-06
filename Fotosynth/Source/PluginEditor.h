@@ -115,6 +115,8 @@ namespace fotosynth
 
             juce::OwnedArray<Knob> knobs;
             Menu sceneMenu, paletteMenu;
+            /// The scene menu is arranged by group, not in the parameter's own order, so it is attached by hand.
+            std::unique_ptr<juce::ParameterAttachment> sceneAttachment;
         };
 
         /// Output settings, set once and left: the picture's frame, the

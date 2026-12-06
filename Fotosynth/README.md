@@ -9,20 +9,27 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Step 5 of the first release: presets, the flash guard, the output window and Randomize.  Eleven so far, all drawn through the shared
-symmetry, trails and bloom pipeline in eight palettes:
+Seventeen scenes so far, all drawn through the shared symmetry, trails and
+bloom pipeline in eight palettes. The scene menu lists them in groups (Flow,
+Geometry, Tunnels, Hypnotic, Landscapes, Swarms, Signal):
 
 - **Drift** - folding, domain-warped smoke
 - **Monolith** - a folded crystal structure the camera circles; accents regrow it
 - **Conduit** - an endless tunnel of lit rings; kicks send light down it
 - **Resonance** - sand gathering on a vibrating plate; accents change the figure
-- **Spectra** - the sound itself: a spectrum with peak hold, and the waveform
+- **Spectra** - the sound itself: a spectrum with peak hold, the waveform, and a stereo vectorscope
 - **Murmuration** - a swarm of 200,000 points that gathers into shapes; accents change the shape
 - **Curtain** - hanging sheets of light; the bass lifts them, the highs set them shimmering
 - **Facet** - panes of coloured glass; accents re-colour them, kicks flare the lit ones
 - **Dunes** - a flight over rolling ground drawn in contour lines; the bass raises it
 - **Corolla** - rings of petals, one inside another; accents change the petal count
 - **Molten** - blobs of liquid that merge and part
+- **Slick** - colours folding over each other like oil on water
+- **Vortex** - spiral arms winding down a tunnel; kicks send a ring of light out along it
+- **Warp** - a chequerboard that swells and pinches; the bass deepens the bulges
+- **Hive** - hexagonal cells lighting up in travelling waves; kicks light a spreading ring
+- **Labyrinth** - interlocking arcs with light running along them; accents redraw the maze
+- **Horizon** - a glowing grid running to a striped sun between mountains
 
 Presets: ten built-in looks, plus your own, saved as small files in
 `~/Library/Application Support/Fotosynth/Presets`.

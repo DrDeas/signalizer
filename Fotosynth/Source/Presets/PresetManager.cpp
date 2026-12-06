@@ -42,6 +42,15 @@ namespace fotosynth
             { "Frost Ridge",         8,    4,     1,  0.80f, 0.70f, 0.10f, 0.45f, 0.50f, 0.25f },
             { "Dusk Corolla",        9,    3,     0,  0.80f, 0.50f, 0.35f, 0.55f, 0.50f, 0.25f },
             { "Kiln Molten",        10,    1,     0,  0.80f, 0.40f, 0.20f, 0.50f, 0.50f, 0.30f },
+            { "Voltage Slick",      11,    7,     0,  0.80f, 0.35f, 0.10f, 0.45f, 0.50f, 0.20f },
+            { "Dusk Marbling",      11,    3,     2,  0.70f, 0.60f, 0.30f, 0.55f, 0.50f, 0.30f },
+            { "Dusk Vortex",        12,    3,     0,  0.85f, 0.35f, 0.15f, 0.50f, 0.50f, 0.25f },
+            { "Kiln Bloom",         12,    1,     6,  0.80f, 0.20f, 0.30f, 0.60f, 0.50f, 0.20f },
+            { "Graphite Warp",      13,    6,     0,  0.85f, 0.55f, 0.00f, 0.25f, 0.50f, 0.20f },
+            { "Lantern Hive",       14,    5,     0,  0.85f, 0.45f, 0.15f, 0.50f, 0.50f, 0.30f },
+            { "Borealis Labyrinth", 15,    2,     0,  0.80f, 0.40f, 0.30f, 0.55f, 0.50f, 0.25f },
+            { "Dusk Horizon",       16,    3,     0,  0.85f, 0.50f, 0.00f, 0.50f, 0.50f, 0.20f },
+            { "Lagoon Horizon",     16,    0,     0,  0.80f, 0.85f, 0.00f, 0.45f, 0.50f, 0.25f },
         };
 
         const FactoryPreset* findFactory(const juce::String& name)

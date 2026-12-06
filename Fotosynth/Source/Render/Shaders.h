@@ -120,6 +120,18 @@ static float3 ramp(Uniforms u, float t)
     return c;
 }
 
+// The palette as a wheel: round its four colours and back to the first,
+// with no seam, for patterns whose colour keeps turning.
+static float3 wheel(Uniforms u, float t)
+{
+    t = fract(t) * 4.0;
+    float3 c = mix(u.palette[1].rgb, u.palette[2].rgb, clamp(t, 0.0, 1.0));
+    c = mix(c, u.palette[3].rgb, clamp(t - 1.0, 0.0, 1.0));
+    c = mix(c, u.palette[4].rgb, clamp(t - 2.0, 0.0, 1.0));
+    c = mix(c, u.palette[1].rgb, clamp(t - 3.0, 0.0, 1.0));
+    return c;
+}
+
 // ---- Scene: Drift. Folding, domain-warped smoke. ------------------------
 
 static float4 sceneDrift(float2 uv, Uniforms u)
@@ -404,17 +416,65 @@ static float4 sceneSpectra(float2 uv, Uniforms u, texture2d<float> data, sampler
     float below = -above;
     colour += tint * 0.16 * step(0.0, below) * smoothstep(height * 0.35, 0.0, below) * gap;
 
-    // The waveform, drawn as a line across the upper part. Where it is
-    // steep the line is given the thickness it needs to stay unbroken.
+    // The upper part is shared by the waveform, on the left, and the stereo
+    // picture, in a circle on the right.
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
     float centre = 0.20;
+    float scopeRadius = min(0.15, 0.20 * aspect);
+    float scopeWidth = (2.0 * scopeRadius + 0.05) / aspect; // as a share of the picture's width
+    float waveEnd = 1.0 - scopeWidth;
+
+    // The waveform, drawn as a line. Where it is steep the line is given
+    // the thickness it needs to stay unbroken.
     float swing = 0.15 * (0.6 + 0.8 * u.react);
-    float here = dataRow(data, s, x, 2.0);
-    float beside = dataRow(data, s, x + 1.5 / u.resolution.x, 2.0);
+    float wx = x / waveEnd;
+    float here = dataRow(data, s, wx, 2.0);
+    float beside = dataRow(data, s, wx + 1.5 / (u.resolution.x * waveEnd), 2.0);
     float y = centre - here * swing;
     float steep = abs(beside - here) * swing;
     float off = abs(uv.y - y);
-    colour += u.palette[3].rgb * smoothstep(0.0035 + steep, 0.0, off);
-    colour += glow * exp(-off * 70.0) * (0.25 + 0.5 * u.high * u.react);
+    float inWave = smoothstep(waveEnd, waveEnd - 0.02, x);
+    colour += u.palette[3].rgb * smoothstep(0.0035 + steep, 0.0, off) * inWave;
+    colour += glow * exp(-off * 70.0) * (0.25 + 0.5 * u.high * u.react) * inWave;
+
+    // The stereo picture: every moment of sound is a point, as far right
+    // as the right channel is ahead of the left, as high as the two agree.
+    // Mono sound draws an upright line, wide stereo a cloud, out-of-phase
+    // sound a level line.
+    float2 scopeCentre = float2((1.0 - scopeWidth * 0.5) * aspect, centre);
+    float2 at = float2(x * aspect, uv.y) - scopeCentre;
+    float away = length(at);
+    if (away < scopeRadius * 1.25)
+    {
+        // The dial: a ring, and the two channels' axes as faint diagonals.
+        colour += u.palette[1].rgb * 0.9 * exp(-abs(away - scopeRadius) * 380.0);
+        float axes = min(abs(at.x - at.y), abs(at.x + at.y)) * 0.7071;
+        colour += u.palette[1].rgb * 0.45 * exp(-axes * 420.0) * step(away, scopeRadius);
+
+        float gain = scopeRadius * 0.7071 * (0.75 + 0.5 * u.react);
+        float light = 0.0;
+        float2 from = float2(0.0);
+        for (int i = 0; i < 128; ++i)
+        {
+            float tx = (float(i) * 2.0 + 0.5) / 256.0;
+            float left = dataRow(data, s, tx, 2.0);
+            float right = dataRow(data, s, tx, 3.0);
+            float2 to = float2(right - left, -(left + right)) * gain;
+            if (i > 0)
+            {
+                // The distance from this pixel to the stroke between two moments.
+                float2 along = to - from;
+                float2 rel = at - from;
+                float h = clamp(dot(rel, along) / max(dot(along, along), 0.0000001), 0.0, 1.0);
+                float d = length(rel - along * h);
+                // Fast strokes are fainter, as on a real scope.
+                light += exp(-d * d * 90000.0) / (1.0 + length(along) * 60.0);
+            }
+            from = to;
+        }
+        float trace = 1.0 - exp(-light * 0.9);
+        colour += mix(u.palette[3].rgb, glow, trace) * trace * (0.9 + 0.6 * u.kick * u.react) * smoothstep(scopeRadius * 1.2, scopeRadius, away);
+    }
 
     return float4(colour, 1.0);
 }
@@ -825,6 +885,262 @@ static float4 sceneMolten(float2 uv, Uniforms u)
     return float4(colour, 1.0);
 }
 
+// ---- Scene: Slick. Colours folding over each other like oil on water. ----
+
+static float4 sceneSlick(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * (1.5 + 2.4 * u.chaos);
+    float t = u.flow * 0.30;
+
+    // Fold the surface over itself a few times. The bass pushes the folds further.
+    float push = 0.50 + 0.45 * u.bass * u.react;
+    float2 q = p;
+    for (int i = 0; i < 4; ++i)
+    {
+        float k = float(i);
+        q += push * float2(sin(q.y * 1.7 + t * 1.1 + k * 1.3), cos(q.x * 1.5 - t * 0.9 + k * 2.1));
+    }
+
+    float v = sin(q.x * 1.3 + t) + sin(q.y * 1.1 - t * 0.8)
+            + sin(length(q) * 1.6 - t * 1.2 + u.morph * 1.5708)
+            + sin((q.x + q.y) * 0.9 + 2.0 * sin(t * 0.5));
+
+    // Broad colour that turns round the palette, cut into bands by a finer ripple.
+    float ripple = 0.5 + 0.5 * sin(v * (3.0 + 1.6 * u.mid * u.react));
+    float3 colour = wheel(u, v * 0.15 + u.flow * 0.015 + u.morph * 0.25) * (0.16 + 0.84 * ripple);
+    colour = mix(u.palette[0].rgb, colour, 0.92);
+
+    // A film of light on the crest of each band: the highs and kicks catch it.
+    float crest = pow(ripple, 10.0);
+    colour += u.palette[4].rgb * crest * (0.10 + 0.55 * u.high * u.react + 0.75 * u.kick * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Vortex. Spiral arms winding down a tunnel. -------------------
+
+static float4 sceneVortex(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(p) + 0.0001;
+    float angle = atan2(p.y, p.x);
+    float depth = -log(r); // grows without end toward the middle: the way down the tunnel
+
+    // Whole numbers of arms, so the pattern closes on itself round the tunnel.
+    // Winding them by the logarithm of the radius keeps every turn the same shape.
+    float arms = floor(2.0 + 5.0 * u.chaos + 0.5);
+    float travel = u.flow * 1.2;
+    float wind = 4.2 + 1.4 * sin(u.flow * 0.11);
+    float sway = 0.8 * sin(depth * 1.7 - u.flow * 0.35);
+
+    float arm = smoothstep(-0.10, 0.10, sin(arms * angle + wind * depth + sway - travel + u.morph * 1.0472));
+
+    // The arms take the palette's brighter colours, turning as they go down.
+    float3 lit = ramp(u, 0.50 + 0.42 * sin(depth * 1.3 - u.flow * 0.22 + angle));
+    float3 dark = u.palette[0].rgb + u.palette[1].rgb * 0.22;
+    float3 colour = mix(dark, lit, arm);
+
+    // A finer spiral inside the arms, wound the other way.
+    float inner = smoothstep(-0.25, 0.25, sin(-(arms * 2.0 + 1.0) * angle + wind * 1.9 * depth + travel * 0.8));
+    colour *= 0.50 + 0.50 * mix(1.0, inner, 0.75);
+
+    // Rings pass outward along the wall, as if you were falling in.
+    float rings = 0.5 + 0.5 * sin(depth * 9.0 + u.flow * 2.2);
+    colour *= 0.78 + 0.22 * rings;
+
+    // The far end is dark; the bass lights it from within.
+    colour *= smoothstep(0.015, 0.22, r);
+    colour += u.palette[4].rgb * exp(-r * 13.0) * (0.12 + 1.0 * u.bass * u.react);
+
+    // A kick sends a ring of light out along the walls; the highs edge the arms.
+    float ring = (1.0 - u.kick) * 0.75 + 0.03;
+    colour += u.palette[3].rgb * exp(-abs(r - ring) * 26.0) * u.kick * u.react * 0.9;
+    colour += u.palette[4].rgb * arm * inner * 0.22 * u.high * u.react;
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Warp. A chequerboard that swells and pinches. ----------------
+
+static float4 sceneWarp(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    p = rotate2(p, 0.12 * sin(u.flow * 0.11));
+
+    // Three slow lenses under the surface: two push it out, one draws it in.
+    // The bass deepens them; `lift` remembers how far the surface was moved.
+    float2 q = p;
+    float lift = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        float k = float(i);
+        float2 centre = float2(0.50 * aspect * sin(u.flow * 0.19 + k * 2.1 + u.morph * 0.7), 0.36 * cos(u.flow * 0.15 + k * 1.7));
+        float2 d = q - centre;
+        float bulge = exp(-dot(d, d) * 5.0) * (0.42 + 0.40 * u.bass * u.react) * (i == 1 ? -0.8 : 1.0);
+        q = centre + d * (1.0 - bulge);
+        lift += bulge;
+    }
+    // A kick pinches the middle for a moment.
+    q *= 1.0 + 0.30 * u.kick * u.react * exp(-dot(p, p) * 3.0);
+
+    float cells = 5.0 + 13.0 * u.chaos;
+    float check = sin(3.14159265 * q.x * cells) * sin(3.14159265 * q.y * cells);
+    float soft = cells * 2.2 / u.resolution.y * (1.0 + 1.5 * abs(lift));
+    float ink = smoothstep(-soft, soft, check);
+
+    // Held a little under full brightness, so the glow does not blur the edges.
+    float3 light = 0.62 * mix(u.palette[4].rgb, wheel(u, u.flow * 0.02 + u.morph * 0.25 + lift * 0.3), 0.30 + 0.25 * u.mid * u.react);
+    float3 colour = mix(u.palette[0].rgb * 0.6, light, ink);
+
+    // The raised parts catch the light, the drawn-in parts fall into shade.
+    colour *= clamp(0.80 + 0.45 * lift, 0.35, 1.25);
+    colour += u.palette[3].rgb * ink * 0.20 * u.high * u.react;
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Hive. Hexagonal cells lighting up in travelling waves. -------
+
+static float4 sceneHive(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float scale = 4.5 + 9.0 * u.chaos;
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * scale;
+    p.y += u.flow * 0.12;
+
+    // The nearest cell centre in a hexagonal grid, and the distance to the cell's wall.
+    float2 pitch = float2(1.0, 1.7320508);
+    float2 half_ = pitch * 0.5;
+    float2 a = p - pitch * floor(p / pitch) - half_;
+    float2 b = (p - half_) - pitch * floor((p - half_) / pitch) - half_;
+    float2 g = dot(a, a) < dot(b, b) ? a : b;
+    float2 id = p - g;
+    float wall = 0.5 - max(abs(g.x), dot(abs(g), float2(0.5, 0.8660254)));
+
+    // Slow waves of light cross the comb; the bass makes them brighter.
+    float wave = sin(id.y * 0.62 + 1.6 * sin(id.x * 0.33 + u.flow * 0.13) - u.flow * 1.0 + u.morph * 1.5708);
+    float fill = 0.05 + 0.75 * pow(max(wave, 0.0), 3.0) * (0.45 + 0.9 * u.bass * u.react);
+
+    // A kick lights a ring of cells that spreads from the middle.
+    float2 centreId = id - float2(0.0, u.flow * 0.12);
+    float reach = length(centreId) / scale;
+    fill += exp(-abs(reach - (1.0 - u.kick) * 0.7) * 9.0) * u.kick * u.react * 1.1;
+
+    // The highs set single cells glinting, each in its own time.
+    float glint = pow(0.5 + 0.5 * sin(hash21(id) * 40.0 + u.time * 2.4), 12.0);
+    fill += glint * 0.9 * u.high * u.react;
+
+    float3 tint = wheel(u, id.y * 0.035 + 0.10 * sin(id.x * 0.4) + u.flow * 0.015 + u.morph * 0.25);
+    float3 colour = u.palette[0].rgb + tint * fill * smoothstep(0.0, 0.30, wall);
+
+    // The walls of the comb.
+    float line = 1.0 - smoothstep(0.0, 0.045, wall);
+    colour += mix(u.palette[1].rgb, u.palette[3].rgb, 0.35 + 0.65 * u.mid * u.react) * line * 0.75;
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Labyrinth. Interlocking arcs with light running along them. --
+
+static float labyrinthArcs(float2 f, float flip)
+{
+    if (flip < 0.5)
+        f.x = 1.0 - f.x;
+    return min(abs(length(f) - 0.5), abs(length(f - float2(1.0)) - 0.5));
+}
+
+static float4 sceneLabyrinth(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * (3.5 + 8.0 * u.chaos);
+    p += float2(u.flow * 0.07, u.flow * 0.045);
+
+    float2 cell = floor(p);
+    float2 f = fract(p);
+
+    // Each tile holds two quarter circles, one way round or the other. An
+    // accent redraws the maze: the old paths fade as the new ones come up.
+    float stage = floor(u.morph);
+    float turn = smoothstep(0.0, 1.0, fract(u.morph));
+    float before = labyrinthArcs(f, step(0.5, hash21(cell + stage * 3.1)));
+    float after = labyrinthArcs(f, step(0.5, hash21(cell + (stage + 1.0) * 3.1)));
+
+    float width = 0.06 + 0.05 * u.mid * u.react;
+    float pathBefore = 1.0 - smoothstep(width, width + 0.06, before);
+    float pathAfter = 1.0 - smoothstep(width, width + 0.06, after);
+    float path = mix(pathBefore, pathAfter, turn);
+    float core = mix(1.0 - smoothstep(0.0, 0.028, before), 1.0 - smoothstep(0.0, 0.028, after), turn);
+
+    // Light runs along the paths in waves; the bass brightens the whole maze.
+    float run = 0.50 + 0.50 * sin((p.x + p.y) * 0.9 - u.flow * 1.5 + 3.0 * sin(p.x * 0.31 - p.y * 0.17));
+    float3 tint = wheel(u, (p.x - p.y) * 0.022 + u.flow * 0.02);
+
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.10;
+    colour += tint * path * (0.22 + 0.78 * run) * (0.65 + 0.7 * u.bass * u.react);
+    colour += u.palette[4].rgb * core * run * (0.30 + 0.5 * u.high * u.react + 1.0 * u.kick * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Horizon. A glowing grid running to a striped sun. ------------
+
+static float4 sceneHorizon(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float x = (uv.x - 0.5) * aspect;
+    float y = 0.5 - uv.y; // up is positive
+    float horizon = -0.04;
+    float above = y - horizon;
+
+    // The sky: dark overhead, warming toward the horizon.
+    float3 colour = mix(u.palette[1].rgb * 0.55, u.palette[0].rgb, smoothstep(0.0, 0.55, above));
+    colour += u.palette[2].rgb * 0.30 * exp(-max(above, 0.0) * 7.0);
+
+    // Stars, steadier low down, set twinkling by the highs.
+    float2 starCell = floor(float2(x, y) * 46.0);
+    float star = step(0.985, hash21(starCell));
+    float2 starAt = fract(float2(x, y) * 46.0) - 0.5;
+    float twinkle = 0.55 + 0.45 * sin(u.time * 2.0 + hash21(starCell + 5.0) * 40.0) * (0.3 + 0.7 * u.high * u.react);
+    colour += u.palette[4].rgb * star * exp(-dot(starAt, starAt) * 60.0) * twinkle * smoothstep(0.05, 0.30, above);
+
+    // The sun: a disc that swells with the bass, cut by dark bands that widen toward its foot.
+    float2 sunAt = float2(x, above - 0.20);
+    float radius = 0.215 * (1.0 + 0.07 * u.bass * u.react);
+    float sunDistance = length(sunAt);
+    float disc = 1.0 - smoothstep(radius - 0.004, radius + 0.004, sunDistance);
+    float down = clamp((radius * 0.35 - sunAt.y) / (radius * 1.35), 0.0, 1.0); // 0 above the bands, 1 at the foot
+    float band = fract(sunAt.y * 24.0 + u.flow * 0.10);
+    float cut = step(0.001, down) * (1.0 - smoothstep(down * 0.62, down * 0.62 + 0.10, band));
+    float3 sunColour = mix(u.palette[3].rgb, u.palette[4].rgb, smoothstep(-radius, radius, sunAt.y));
+    colour = mix(colour, sunColour * (1.05 + 0.5 * u.kick * u.react), disc * (1.0 - cut));
+    colour += u.palette[3].rgb * exp(-max(sunDistance - radius, 0.0) * 9.0) * (0.28 + 0.35 * u.bass * u.react) * (1.0 - disc);
+
+    // Mountains either side of a valley, in outline. Chaos raises them.
+    float side = smoothstep(0.10, 0.62, abs(x));
+    float ridge = (0.03 + 0.20 * (0.35 + 0.65 * u.chaos) * (0.35 * valueNoise(float2(x * 2.3 + 11.0, 3.0)) + 0.65 * valueNoise(float2(x * 6.1, 9.0)))) * side;
+    float under = 1.0 - smoothstep(ridge - 0.003, ridge + 0.003, above);
+    colour = mix(colour, u.palette[0].rgb * 0.7 + u.palette[1].rgb * 0.18 * (1.0 - above / max(ridge, 0.001)), under * step(0.0, above));
+    colour += u.palette[2].rgb * exp(-abs(above - ridge) * 260.0) * side * (0.55 + 0.6 * u.mid * u.react) * step(0.0, above);
+
+    // The ground: a grid that runs toward you, drawn in perspective.
+    if (above < 0.0)
+    {
+        float depth = 0.16 / max(-above, 0.0005);
+        float across = x * depth * 1.6;
+        float along = depth * 1.2 + u.flow * 0.9;
+        float thick = 0.006 + depth * 0.012;
+        float lines = max(1.0 - smoothstep(0.0, thick * 1.3, abs(fract(across + 0.5) - 0.5)),
+                          1.0 - smoothstep(0.0, thick, abs(fract(along) - 0.5)));
+        float fade = exp(-depth * 0.055);
+
+        float3 ground = u.palette[0].rgb * 0.55 + u.palette[1].rgb * 0.22 * fade;
+        ground += mix(u.palette[2].rgb, u.palette[3].rgb, 0.25 + 0.75 * u.kick * u.react) * lines * fade * (0.75 + 0.9 * u.kick * u.react);
+        // The sun lies on the ground as a path of light, and the horizon glows.
+        ground += u.palette[3].rgb * exp(-abs(x) * 5.5) * (1.0 - fade) * 0.55;
+        ground += u.palette[2].rgb * exp(above * 30.0) * 0.45;
+        colour = ground;
+    }
+    return float4(colour, 1.0);
+}
+
 // ---- Frame: symmetry and trails. --------------------------------------
 
 static float2 foldSymmetry(float2 uv, float symmetry, float aspect)
@@ -973,6 +1289,36 @@ fragment float4 fs_scene_corolla(VertexOut in [[stage_in]], constant Uniforms& u
 fragment float4 fs_scene_molten(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
 {
     return sceneMolten(in.uv, u);
+}
+
+fragment float4 fs_scene_slick(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneSlick(in.uv, u);
+}
+
+fragment float4 fs_scene_vortex(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneVortex(in.uv, u);
+}
+
+fragment float4 fs_scene_warp(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneWarp(in.uv, u);
+}
+
+fragment float4 fs_scene_hive(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneHive(in.uv, u);
+}
+
+fragment float4 fs_scene_labyrinth(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneLabyrinth(in.uv, u);
+}
+
+fragment float4 fs_scene_horizon(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneHorizon(in.uv, u);
 }
 
 fragment float4 fs_scene_spectra(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],

@@ -10,6 +10,14 @@
 
 namespace fotosynth
 {
+    /// The groups the scene menu is divided into, in the order they are shown.
+    enum class SceneGroup { flow, geometry, tunnels, hypnotic, landscapes, swarms, signal };
+
+    inline constexpr const char* const sceneGroupNames[] = {
+        "Flow", "Geometry", "Tunnels", "Hypnotic", "Landscapes", "Swarms", "Signal",
+    };
+    inline constexpr int numSceneGroups = (int) (sizeof(sceneGroupNames) / sizeof(sceneGroupNames[0]));
+
     struct SceneInfo
     {
         const char* name;       ///< shown to the user and to the host
@@ -17,22 +25,30 @@ namespace fotosynth
         const char* vertex;     ///< for a scene drawn as points: its vertex function; otherwise null
         int pointCount;         ///< for a scene drawn as points: how many
         bool usesAudioData;     ///< the scene reads the spectrum and waveform
+        SceneGroup group;       ///< where the scene sits in the menu
     };
 
     // The order is saved in sessions as the Scene parameter's value:
-    // add new scenes at the end, never reorder or remove.
+    // add new scenes at the end, never reorder or remove. The menu is
+    // arranged by group, so this order is not the order the user sees.
     inline constexpr SceneInfo scenes[] = {
-        { "Drift",       "fs_scene_drift",       nullptr,                0,      false },
-        { "Monolith",    "fs_scene_monolith",    nullptr,                0,      false },
-        { "Conduit",     "fs_scene_conduit",     nullptr,                0,      false },
-        { "Resonance",   "fs_scene_resonance",   nullptr,                0,      false },
-        { "Spectra",     "fs_scene_spectra",     nullptr,                0,      true  },
-        { "Murmuration", "fs_scene_murmuration", "vs_scene_murmuration", 200000, false },
-        { "Curtain",     "fs_scene_curtain",     nullptr,                0,      false },
-        { "Facet",       "fs_scene_facet",       nullptr,                0,      false },
-        { "Dunes",       "fs_scene_dunes",       nullptr,                0,      false },
-        { "Corolla",     "fs_scene_corolla",     nullptr,                0,      false },
-        { "Molten",      "fs_scene_molten",      nullptr,                0,      false },
+        { "Drift",       "fs_scene_drift",       nullptr,                0,      false, SceneGroup::flow },
+        { "Monolith",    "fs_scene_monolith",    nullptr,                0,      false, SceneGroup::geometry },
+        { "Conduit",     "fs_scene_conduit",     nullptr,                0,      false, SceneGroup::tunnels },
+        { "Resonance",   "fs_scene_resonance",   nullptr,                0,      false, SceneGroup::geometry },
+        { "Spectra",     "fs_scene_spectra",     nullptr,                0,      true,  SceneGroup::signal },
+        { "Murmuration", "fs_scene_murmuration", "vs_scene_murmuration", 200000, false, SceneGroup::swarms },
+        { "Curtain",     "fs_scene_curtain",     nullptr,                0,      false, SceneGroup::flow },
+        { "Facet",       "fs_scene_facet",       nullptr,                0,      false, SceneGroup::geometry },
+        { "Dunes",       "fs_scene_dunes",       nullptr,                0,      false, SceneGroup::landscapes },
+        { "Corolla",     "fs_scene_corolla",     nullptr,                0,      false, SceneGroup::geometry },
+        { "Molten",      "fs_scene_molten",      nullptr,                0,      false, SceneGroup::flow },
+        { "Slick",       "fs_scene_slick",       nullptr,                0,      false, SceneGroup::flow },
+        { "Vortex",      "fs_scene_vortex",      nullptr,                0,      false, SceneGroup::tunnels },
+        { "Warp",        "fs_scene_warp",        nullptr,                0,      false, SceneGroup::hypnotic },
+        { "Hive",        "fs_scene_hive",        nullptr,                0,      false, SceneGroup::hypnotic },
+        { "Labyrinth",   "fs_scene_labyrinth",   nullptr,                0,      false, SceneGroup::hypnotic },
+        { "Horizon",     "fs_scene_horizon",     nullptr,                0,      false, SceneGroup::landscapes },
     };
 
     inline constexpr int numScenes = (int) (sizeof(scenes) / sizeof(scenes[0]));
