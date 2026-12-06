@@ -22,6 +22,8 @@ namespace fotosynth
         explicit PresetManager(juce::AudioProcessorValueTreeState&);
 
         juce::StringArray factoryNames() const;
+        /// The scene a built-in preset uses, or -1 if `name` is not one.
+        int factoryScene(const juce::String& name) const;
         juce::StringArray userNames() const;
         bool isUserPreset(const juce::String& name) const;
 

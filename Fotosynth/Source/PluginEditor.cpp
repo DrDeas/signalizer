@@ -323,14 +323,17 @@ namespace fotosynth
             addAndMakeVisible(menu.box);
             menu.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, id, menu.box);
         };
-        // The scenes, under a heading for each group. An item's id is its scene's number plus one.
+        // The scenes, by group. An item's id is its scene's number plus one.
         styleLabel(sceneMenu.label, "Scene");
+        // The groups open first, each onto its own scenes.
         for (int group = 0; group < numSceneGroups; ++group)
         {
-            sceneMenu.box.addSectionHeading(sceneGroupNames[group]);
+            juce::PopupMenu inGroup;
             for (int i = 0; i < numScenes; ++i)
                 if ((int) scenes[i].group == group)
-                    sceneMenu.box.addItem(scenes[i].name, i + 1);
+                    inGroup.addItem(i + 1, scenes[i].name);
+            if (inGroup.getNumItems() > 0)
+                sceneMenu.box.getRootMenu()->addSubMenu(sceneGroupNames[group], inGroup);
         }
         addAndMakeVisible(sceneMenu.box);
         sceneAttachment = std::make_unique<juce::ParameterAttachment>(
@@ -353,20 +356,36 @@ namespace fotosynth
     {
         presetBox.clear(juce::dontSendNotification);
         menuNames.clear();
+        auto* root = presetBox.getRootMenu();
 
-        const auto addGroup = [this](const juce::String& heading, const juce::StringArray& names)
+        // Your own presets first, then the built-in ones under the group
+        // their scene belongs to. An item's id is its place in menuNames plus one.
+        const auto addGroup = [this, root](const juce::String& heading, const juce::StringArray& names)
         {
             if (names.isEmpty())
                 return;
-            presetBox.addSectionHeading(heading);
+            juce::PopupMenu group;
             for (const auto& name : names)
             {
                 menuNames.add(name);
-                presetBox.addItem(name, menuNames.size());
+                group.addItem(menuNames.size(), name);
             }
+            root->addSubMenu(heading, group);
         };
-        addGroup("Built in", presets.factoryNames());
+
         addGroup("Yours", presets.userNames());
+        const auto builtIn = presets.factoryNames();
+        for (int group = 0; group < numSceneGroups; ++group)
+        {
+            juce::StringArray names;
+            for (const auto& name : builtIn)
+            {
+                const int scene = presets.factoryScene(name);
+                if (juce::isPositiveAndBelow(scene, numScenes) && (int) scenes[scene].group == group)
+                    names.add(name);
+            }
+            addGroup(sceneGroupNames[group], names);
+        }
 
         shownText.clear();
         showCurrentPreset();

@@ -198,7 +198,7 @@ namespace fotosynth
     }
 
     void Look::drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool isSeparator, bool isActive,
-                                 bool isHighlighted, bool isTicked, bool, const juce::String& text, const juce::String&,
+                                 bool isHighlighted, bool isTicked, bool hasSubMenu, const juce::String& text, const juce::String&,
                                  const juce::Drawable*, const juce::Colour*)
     {
         if (isSeparator)
@@ -224,7 +224,19 @@ namespace fotosynth
         }
         g.setColour(ink);
         g.setFont(getPopupMenuFont());
-        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(6), juce::Justification::centredLeft, true);
+        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu ? 18 : 6), juce::Justification::centredLeft, true);
+
+        if (hasSubMenu)
+        {
+            // A chevron: this row opens a further menu.
+            const float cx = (float) row.getRight() - 10.0f, cy = (float) row.getCentreY();
+            juce::Path chevron;
+            chevron.startNewSubPath(cx - 2.0f, cy - 3.5f);
+            chevron.lineTo(cx + 1.5f, cy);
+            chevron.lineTo(cx - 2.0f, cy + 3.5f);
+            g.setColour(lit ? ink : colours::textDim);
+            g.strokePath(chevron, juce::PathStrokeType(1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
     }
 
     void Look::drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& sectionName)

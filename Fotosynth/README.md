@@ -9,10 +9,11 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Thirty-three scenes so far, all drawn through the shared symmetry, trails and
-bloom pipeline in eight palettes. The scene menu lists them in groups (Flow,
-Geometry, Tunnels, Hypnotic, Fractals, Fractal architecture, After Escher,
-Landscapes, Cosmos, Signal):
+Forty-nine scenes so far, all drawn through the shared symmetry, trails and bloom
+pipeline in eight palettes. The Scene and Preset menus open onto groups
+first (Flow, Geometry, Tunnels, Hypnotic, Striped worlds, Light, Fractals,
+Fractal architecture, After Escher, Landscapes, Cosmos, Classics, Signal),
+and each group onto its own scenes or presets:
 
 - **Drift** - folding, domain-warped smoke
 - **Monolith** - a folded crystal structure the camera circles; accents regrow it
@@ -47,6 +48,20 @@ Landscapes, Cosmos, Signal):
 - **Tessellate** - after Metamorphosis: squares that turn into interlocking creatures
 - **Cosmos** - a flight through a web of glowing knots and filaments, 180,000 points
 - **Galaxy** - coiling arms of stars streaming past, 120,000 points
+- **Bullseye**, **Whirlpool**, **Scales**, **Serpent**, **Romanesco** - the striped worlds: a tunnel packed
+  with forms in bold bands of two colours and black (ringed domes, spinning spirals, overlapping
+  scales, woven bodies, spiralling cones)
+- **Seal** - turning seals of interlocking circles, after the Flower of Life
+- **Radiance** - a slow approach toward a source of light, through shafts and halos
+- **Nave** - an endless hall of pointed arches over a mirror floor
+- **Moire** - two sets of fine rings sliding across each other, raising broad fringes
+- **Slitscan** - four walls of streaming colour meeting at a vanishing point
+- **Wormhole** - a tube of light that snakes away ahead
+- **Prism** - nested rings of glowing polygons twisting against each other
+- **Lattice** - a flight through crosses built of smaller crosses
+- **Dust** - cubes scattered into clusters of clusters, drifting apart and gathering
+- **Spirograph** - looping curves that slowly redraw themselves, 150,000 points
+- **Starfield** - the classic: stars drifting past
 
 Presets: ten built-in looks, plus your own, saved as small files in
 `~/Library/Application Support/Fotosynth/Presets`.

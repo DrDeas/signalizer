@@ -11,10 +11,11 @@
 namespace fotosynth
 {
     /// The groups the scene menu is divided into, in the order they are shown.
-    enum class SceneGroup { flow, geometry, tunnels, hypnotic, fractals, architecture, escher, landscapes, cosmos, signal };
+    enum class SceneGroup { flow, geometry, tunnels, hypnotic, striped, light, fractals, architecture, escher, landscapes, cosmos, classics, signal };
 
     inline constexpr const char* const sceneGroupNames[] = {
-        "Flow", "Geometry", "Tunnels", "Hypnotic", "Fractals", "Fractal architecture", "After Escher", "Landscapes", "Cosmos", "Signal",
+        "Flow", "Geometry", "Tunnels", "Hypnotic", "Striped worlds", "Light", "Fractals", "Fractal architecture", "After Escher",
+        "Landscapes", "Cosmos", "Classics", "Signal",
     };
     inline constexpr int numSceneGroups = (int) (sizeof(sceneGroupNames) / sizeof(sceneGroupNames[0]));
 
@@ -65,6 +66,22 @@ namespace fotosynth
         { "Tessellate",  "fs_scene_tessellate",  nullptr,                0,      false, SceneGroup::escher },
         { "Cosmos",      "fs_scene_cosmos",      "vs_scene_cosmos",      180000, false, SceneGroup::cosmos },
         { "Galaxy",      "fs_scene_galaxy",      "vs_scene_galaxy",      120000, false, SceneGroup::cosmos },
+        { "Bullseye",    "fs_scene_bullseye",    nullptr,                0,      false, SceneGroup::striped },
+        { "Whirlpool",   "fs_scene_whirlpool",   nullptr,                0,      false, SceneGroup::striped },
+        { "Scales",      "fs_scene_scales",      nullptr,                0,      false, SceneGroup::striped },
+        { "Serpent",     "fs_scene_serpent",     nullptr,                0,      false, SceneGroup::striped },
+        { "Romanesco",   "fs_scene_romanesco",   nullptr,                0,      false, SceneGroup::striped },
+        { "Seal",        "fs_scene_seal",        nullptr,                0,      false, SceneGroup::light },
+        { "Radiance",    "fs_scene_radiance",    nullptr,                0,      false, SceneGroup::light },
+        { "Nave",        "fs_scene_nave",        nullptr,                0,      false, SceneGroup::light },
+        { "Moire",       "fs_scene_moire",       nullptr,                0,      false, SceneGroup::hypnotic },
+        { "Slitscan",    "fs_scene_slitscan",    nullptr,                0,      false, SceneGroup::hypnotic },
+        { "Wormhole",    "fs_scene_wormhole",    nullptr,                0,      false, SceneGroup::tunnels },
+        { "Prism",       "fs_scene_prism",       nullptr,                0,      false, SceneGroup::tunnels },
+        { "Lattice",     "fs_scene_lattice",     nullptr,                0,      false, SceneGroup::architecture },
+        { "Dust",        "fs_scene_dust",        nullptr,                0,      false, SceneGroup::architecture },
+        { "Spirograph",  "fs_scene_spirograph",  "vs_scene_spirograph",  150000, false, SceneGroup::geometry },
+        { "Starfield",   "fs_scene_starfield",   "vs_scene_starfield",   30000,  false, SceneGroup::classics },
     };
 
     inline constexpr int numScenes = (int) (sizeof(scenes) / sizeof(scenes[0]));

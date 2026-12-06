@@ -72,6 +72,23 @@ namespace fotosynth
             { "Violet Tide",        31,    3,     0,  0.85f, 0.35f, 0.35f, 0.65f, 0.50f, 0.20f },
             { "Spiral Drift",       32,    3,     0,  0.85f, 0.55f, 0.30f, 0.60f, 0.50f, 0.20f },
             { "Voltage Galaxy",     32,    7,     0,  0.85f, 0.90f, 0.35f, 0.60f, 0.50f, 0.20f },
+            { "Bullseye Bloom",     33,    7,     0,  0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.15f },
+            { "Lantern Bullseye",   33,    5,     0,  0.85f, 0.15f, 0.00f, 0.40f, 0.50f, 0.20f },
+            { "Whirlpool Eyes",     34,    3,     0,  0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.15f },
+            { "Dragon Scales",      35,    1,     0,  0.85f, 0.50f, 0.00f, 0.40f, 0.50f, 0.15f },
+            { "Serpent Coil",       36,    2,     0,  0.85f, 0.40f, 0.00f, 0.40f, 0.50f, 0.15f },
+            { "Lagoon Romanesco",   37,    0,     0,  0.85f, 0.50f, 0.00f, 0.40f, 0.50f, 0.15f },
+            { "Flower of Life",     38,    5,     0,  0.80f, 0.40f, 0.10f, 0.55f, 0.50f, 0.25f },
+            { "Into the Light",     39,    1,     0,  0.80f, 0.45f, 0.10f, 0.55f, 0.50f, 0.20f },
+            { "Hall of Light",      40,    3,     0,  0.85f, 0.45f, 0.00f, 0.55f, 0.50f, 0.20f },
+            { "Frost Moire",        41,    4,     0,  0.80f, 0.40f, 0.00f, 0.30f, 0.50f, 0.20f },
+            { "Slit-Scan Gate",     42,    7,     0,  0.85f, 0.50f, 0.10f, 0.50f, 0.50f, 0.20f },
+            { "Lantern Wormhole",   43,    5,     0,  0.85f, 0.45f, 0.15f, 0.55f, 0.50f, 0.20f },
+            { "Prism Gates",        44,    2,     0,  0.85f, 0.60f, 0.20f, 0.60f, 0.50f, 0.20f },
+            { "Jack Lattice",       45,    4,     0,  0.85f, 0.50f, 0.00f, 0.45f, 0.55f, 0.25f },
+            { "Cantor Dust",        46,    1,     0,  0.85f, 0.50f, 0.00f, 0.45f, 0.55f, 0.25f },
+            { "Voltage Spirograph", 47,    7,     0,  0.85f, 0.45f, 0.45f, 0.60f, 0.50f, 0.20f },
+            { "Starfield",          48,    6,     0,  0.80f, 0.30f, 0.20f, 0.50f, 0.50f, 0.15f },
         };
 
         const FactoryPreset* findFactory(const juce::String& name)
@@ -116,6 +133,12 @@ namespace fotosynth
         for (const auto& preset : factoryPresets)
             names.add(preset.name);
         return names;
+    }
+
+    int PresetManager::factoryScene(const juce::String& name) const
+    {
+        const auto* factory = findFactory(name);
+        return factory != nullptr ? factory->scene : -1;
     }
 
     juce::StringArray PresetManager::userNames() const

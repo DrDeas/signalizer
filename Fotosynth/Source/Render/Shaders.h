@@ -751,6 +751,91 @@ static float4 galaxySprite(float2 coord, float3 colour)
     return murmurationSprite(coord, colour);
 }
 
+// ---- Scenes drawn as points, seen from the middle of a path. --------------
+
+// Places a point at `rel` (already relative to the eye, z ahead) on the picture.
+static float4 pointProject(float3 rel, Uniforms u, float baseSize, float deep, float fogRate, float gain)
+{
+    float depth = rel.z;
+    if (depth < 0.06)
+        return float4(3.0, 3.0, 0.0, 1.0); // behind the eye: off the picture
+    float focal = 1.05 / depth;
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float size = baseSize * focal * u.resolution.y / 1080.0;
+    float shown = clamp(size, 1.0, 48.0);
+    float light = gain * exp(-depth * fogRate) * smoothstep(0.06, 0.6, depth) * smoothstep(deep, deep * 0.8, depth) * (size * size) / (shown * shown);
+    return float4(rel.x * focal / aspect, -rel.y * focal, light, shown);
+}
+
+// ---- Scene: Spirograph. Looping curves that slowly redraw themselves. -----
+
+static float4 spirographPosition(float id, Uniforms u)
+{
+    float count = 150000.0;
+    // Three curves, one behind another, each a wheel rolling inside a ring.
+    float layer = floor(id / count * 3.0);
+    float t = fract(id / count * 3.0);
+    float h = hash11(id * 0.731 + 1.3);
+
+    float lobes = floor(3.0 + 6.0 * u.chaos + 0.5) + layer;
+    float ratio = 1.0 / lobes;
+    float reach = 0.55 + 0.40 * sin(u.flow * 0.07 + layer * 2.1 + u.morph * 1.2);
+    float a = t * 6.28318530718 * 1.0;
+    float inner = a * (lobes - 1.0) + u.flow * (0.10 + 0.05 * layer);
+    float2 q = (1.0 - ratio) * float2(cos(a), sin(a)) + ratio * reach * 2.2 * float2(cos(inner), -sin(inner));
+    q *= 0.95 * (1.0 + 0.08 * u.bass * u.react + 0.10 * u.kick * u.react);
+    q = rotate2(q, u.flow * 0.04 * (layer - 1.0));
+    q += (float2(h, hash11(h * 311.7)) - 0.5) * 0.006;
+
+    float3 rel = float3(q, 1.15 + 0.35 * layer);
+    return pointProject(rel, u, 2.4 + 1.2 * h, 6.0, 0.10, 1.5);
+}
+
+static float3 spirographColour(float id, Uniforms u)
+{
+    float count = 150000.0;
+    float layer = floor(id / count * 3.0);
+    float t = fract(id / count * 3.0);
+    // Colour runs round each curve, and light chases along it.
+    float3 c = wheel(u, t + layer * 0.33 + u.flow * 0.02);
+    float chase = pow(0.5 + 0.5 * sin(t * 6.28318530718 * 3.0 - u.flow * 1.4 + layer), 4.0);
+    c *= (0.30 + 0.9 * chase) * (0.50 + 0.80 * u.heat) * (0.8 + 0.6 * u.mid * u.react);
+    return c + u.palette[4].rgb * chase * u.high * u.react * 0.6;
+}
+
+static float4 spirographSprite(float2 coord, float3 colour)
+{
+    return murmurationSprite(coord, colour);
+}
+
+// ---- Scene: Starfield. The classic: stars drifting past. ------------------
+
+static float4 starfieldPosition(float id, Uniforms u)
+{
+    float deep = 14.0;
+    float h1 = hash11(id * 0.731 + 1.3);
+    float h2 = hash11(h1 * 917.3 + id * 0.0131);
+    float h3 = hash11(h2 * 613.7 + id * 0.0173);
+    float h4 = hash11(h3 * 431.1 + id * 0.0191);
+    float3 rel = float3((h1 - 0.5) * 9.0, (h2 - 0.5) * 9.0, wrap(h3 * deep - u.flow * (0.5 + 1.2 * u.chaos), deep));
+    return pointProject(rel, u, 1.2 + 4.5 * h4 * h4 * h4 * (1.0 + 0.8 * u.kick * u.react), deep, 0.10, 3.0);
+}
+
+static float3 starfieldColour(float id, Uniforms u)
+{
+    float h = hash11(id * 1.917 + 4.2);
+    // Mostly white, a few tinted.
+    float3 c = mix(u.palette[4].rgb, ramp(u, 0.45 + 0.5 * h), step(0.75, h) * 0.7);
+    c *= (0.55 + 0.80 * u.heat) * (0.8 + 0.7 * u.bass * u.react);
+    float twinkle = 0.7 + 0.3 * sin(u.time * (2.0 + 6.0 * h) + h * 40.0) * (0.3 + 0.7 * u.high * u.react);
+    return c * twinkle;
+}
+
+static float4 starfieldSprite(float2 coord, float3 colour)
+{
+    return murmurationSprite(coord, colour);
+}
+
 // ---- Scene: Curtain. Hanging sheets of light. ---------------------------
 
 static float4 sceneCurtain(float2 uv, Uniforms u)
@@ -1640,6 +1725,46 @@ static float solidMap(float3 p, float which, float shape)
         }
         return d;
     }
+    if (which > 3.5 && which < 4.5)
+    {
+        // A lattice of jacks: three-armed crosses with smaller crosses on
+        // every arm, and smaller ones on theirs. `shape` is how far the arms reach.
+        p = p - 2.4 * floor(p / 2.4 + 0.5);
+        float d = 1000.0;
+        float size = 1.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            p = abs(p);
+            float3 arm = float3(shape, 0.075, 0.075);
+            float3 a = abs(p) - arm;
+            float3 b = abs(p) - arm.yxz;
+            float3 c = abs(p) - arm.yzx;
+            float jack = min(max(a.x, max(a.y, a.z)), min(max(b.x, max(b.y, b.z)), max(c.x, max(c.y, c.z))));
+            d = min(d, jack / size);
+            // On to the tip of the longest arm, three times smaller.
+            if (p.y > p.x)
+                p.xy = p.yx;
+            if (p.z > p.x)
+                p.xz = p.zx;
+            p = (p - float3(shape, 0.0, 0.0)) * 3.0;
+            size *= 3.0;
+        }
+        return d;
+    }
+    if (which > 4.5)
+    {
+        // Cantor dust: a cube's eight corners kept, the rest thrown away,
+        // and the same done to each corner. `shape` is how far the pieces have drifted apart.
+        p = p - 3.6 * floor(p / 3.6 + 0.5);
+        float size = 1.0;
+        for (int i = 0; i < 3; ++i)
+        {
+            p = abs(p) * 3.0 - float3(2.0 * shape);
+            size *= 3.0;
+        }
+        float3 q = abs(p) - float3(1.0);
+        return (length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)) / size;
+    }
     // Sierpinski pyramid: fold toward one corner, double, repeat. `shape`
     // turns the space a little between folds, which regrows it.
     float scale = 1.0;
@@ -1820,6 +1945,30 @@ static float4 scenePyramid(float2 uv, Uniforms u)
     float distance = 3.7 - 0.2 * u.bass * u.react;
     float3 eye = float3(sin(orbit) * distance, 1.5 + 0.8 * sin(orbit * 0.5), cos(orbit) * distance);
     return solidRender(uv, u, 3.0, turn, eye, float3(0.0, 0.1, 0.0), 9.0, 1.7);
+}
+
+// ---- Scene: Lattice. A flight through crosses built of smaller crosses. ---
+
+static float4 sceneLattice(float2 uv, Uniforms u)
+{
+    // The arms reach out and draw back with the bass.
+    float reach = 0.62 + 0.10 * sin(u.flow * 0.17) + 0.16 * (u.chaos - 0.5) + 0.06 * u.bass * u.react;
+    float along = u.flow * 0.30;
+    float3 eye = float3(1.2 + 0.25 * sin(u.flow * 0.11), 1.2 + 0.25 * cos(u.flow * 0.09), along);
+    float3 target = eye + float3(0.30 * sin(u.flow * 0.06 + u.morph), 0.25 * sin(u.flow * 0.08), 1.0);
+    return solidRender(uv, u, 4.0, reach, eye, target, 9.0, 0.95);
+}
+
+// ---- Scene: Dust. Cubes scattered into clusters of clusters. --------------
+
+static float4 sceneDust(float2 uv, Uniforms u)
+{
+    // The pieces drift apart into dust and gather again.
+    float apart = 1.0 + 0.16 * (0.5 + 0.5 * sin(u.flow * 0.13 + u.morph)) + 0.3 * (u.chaos - 0.5) * 0.5 + 0.05 * u.bass * u.react;
+    float along = u.flow * 0.35;
+    float3 eye = float3(1.8 + 0.3 * sin(u.flow * 0.10), 1.8 + 0.3 * cos(u.flow * 0.08), along);
+    float3 target = eye + float3(0.35 * sin(u.flow * 0.05), 0.30 * sin(u.flow * 0.07 + 1.0), 1.0);
+    return solidRender(uv, u, 5.0, apart, eye, target, 12.0, 0.95);
 }
 
 // ---- Scene: Gates. A flight through one Sierpinski carpet after another. --
@@ -2084,6 +2233,451 @@ static float4 sceneTessellate(float2 uv, Uniforms u)
     return float4(colour, 1.0);
 }
 
+// ---- Striped worlds. -------------------------------------------------------
+//
+// Tunnels packed wall to wall with solid forms in bold repeating bands of
+// two vivid colours and black. The wall is laid out by the logarithm of
+// the distance from the middle, so every form keeps its shape however far
+// down the tunnel it is, and the flight never ends.
+
+// Bold bands: colour, black, the other colour, black. `soft` is the width of their edges.
+static float3 stripedBands(Uniforms u, float x, float soft)
+{
+    float f = fract(x);
+    float3 first = mix(u.palette[3].rgb, u.palette[4].rgb, 0.5 + 0.5 * sin(u.morph * 1.5708));
+    float3 second = mix(u.palette[2].rgb, u.palette[1].rgb, 0.5 - 0.5 * cos(u.morph * 1.5708)) * 1.15;
+    float a = smoothstep(0.0, soft, f) * smoothstep(0.34, 0.34 - soft, f);
+    float b = smoothstep(0.50, 0.50 + soft, f) * smoothstep(0.84, 0.84 - soft, f);
+    return first * a + second * b;
+}
+
+// The nearest centre of a honeycomb of round forms: xy is the offset from it, zw its cell.
+static float4 stripedCell(float2 p)
+{
+    float2 pitch = float2(1.0, 1.7320508);
+    float2 halfPitch = pitch * 0.5;
+    float2 a = p - pitch * floor(p / pitch) - halfPitch;
+    float2 b = (p - halfPitch) - pitch * floor((p - halfPitch) / pitch) - halfPitch;
+    float2 g = dot(a, a) < dot(b, b) ? a : b;
+    return float4(g, p - g);
+}
+
+// kind: 0 Bullseye, 1 Whirlpool, 2 Scales, 3 Serpent, 4 Romanesco.
+static float4 stripedWorld(float2 uv, Uniforms u, float kind)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(screen) + 0.00001;
+    float angle = atan2(screen.y, screen.x);
+
+    // How many forms fit round the tunnel: a whole number, so the wall closes on itself.
+    float around = floor(5.0 + 9.0 * u.chaos + 0.5);
+    float unit = around / 6.28318530718;
+    float travel = u.flow * 0.20;
+    float2 p = float2(angle * unit, -log(r) * unit + travel);
+    float soft = 0.05 + 0.01 * unit / max(r * u.resolution.y * 0.02, 0.3);
+
+    float3 colour = float3(0.0);
+    float lift = 0.0; // how far the form stands out of the wall here, 0 to 1
+
+    if (kind < 0.5 || (kind > 0.5 && kind < 1.5) || kind > 3.5)
+    {
+        // Round forms in a honeycomb. Romanesco winds the honeycomb into spirals.
+        if (kind > 3.5)
+            p.x += p.y * 0.5773503 + u.flow * 0.02 * unit;
+        float4 cell = stripedCell(p);
+        float2 g = cell.xy;
+        float away = length(g) / 0.5774;
+        // The cell's own number: rounded, and the same after a full turn of the tunnel.
+        float2 name = floor(cell.zw * float2(2.0, 1.1547005) + 0.5);
+        name.x = wrap(name.x, around * 2.0);
+        float mark = hash21(name);
+        float swell = 1.0 + 0.10 * u.bass * u.react * sin(mark * 40.0 + u.flow);
+        lift = clamp(1.0 - away * away / swell, 0.0, 1.0);
+
+        float bands;
+        if (kind < 0.5)
+        {
+            // Bullseye: rings that pour outward from each centre.
+            bands = away * (2.0 + floor(mark * 3.0)) - u.flow * 0.45 - u.kick * u.react * 0.6;
+        }
+        else if (kind < 1.5)
+        {
+            // Whirlpool: a spiral in every form, each row turning the other way.
+            float way = wrap(floor(cell.w / 0.8660254 + 0.5), 2.0) < 0.5 ? 1.0 : -1.0;
+            bands = atan2(g.y, g.x) / 6.28318530718 * 2.0 * way + away * 1.8 - u.flow * 0.30 * way - u.kick * u.react * 0.4;
+        }
+        else
+        {
+            // Romanesco: cones whose bands wind up to their tips.
+            bands = away * 2.6 + atan2(g.y, g.x) / 6.28318530718 - u.flow * 0.35;
+        }
+        colour = stripedBands(u, bands, soft * 2.2);
+        // The seams between forms are black.
+        colour *= smoothstep(1.0, 0.90, away);
+    }
+    else if (kind < 2.5)
+    {
+        // Scales: rows of rounded tiles, each row overlapping the one further down the tunnel.
+        float ruffle = 0.035 * sin(p.y * 1.3 + p.x * 6.28318530718 / around * 2.0 - u.flow * 1.2) * (0.5 + u.bass * u.react);
+        float rowScale = 0.62;
+        float row = floor(p.y / rowScale);
+        float found = 0.0;
+        float away = 0.0;
+        float mark = 0.0;
+        for (int i = 0; i < 3; ++i)
+        {
+            float rr = row + float(i); // the row nearest the viewer lies on top
+            float shift = 0.5 * wrap(rr, 2.0);
+            float k = floor(p.x - shift) + 0.5 + shift;
+            float2 centre = float2(k, rr * rowScale);
+            float d = length((p - centre) * float2(1.0, 0.72)) / (0.56 + ruffle);
+            if (found < 0.5 && d < 1.0)
+            {
+                found = 1.0;
+                away = d;
+                mark = hash21(float2(wrap(k, around), rr));
+            }
+        }
+        lift = found * (1.0 - away * away);
+        colour = stripedBands(u, away * 2.3 + mark * 0.5 - u.flow * 0.25 - u.kick * u.react * 0.5, soft * 2.0) * found;
+        colour *= smoothstep(1.0, 0.92, away);
+    }
+    else
+    {
+        // Serpent: two sets of fat bodies woven over and under each other.
+        // An even number of bodies each way, so the weave closes round the tunnel.
+        float pairs = max(2.0, floor(around * 0.5));
+        float2 woven = float2(angle * pairs * 2.0 / 6.28318530718, -log(r) * pairs * 2.0 / 6.28318530718 + travel);
+        float2 q = float2(woven.x + woven.y, woven.x - woven.y) * 0.5;
+        float2 f = fract(q) - 0.5;
+        float over = wrap(floor(q.x) + floor(q.y), 2.0);
+        // Where the two cross, one lies on top; elsewhere each shows between the other's coils.
+        float widthA = 0.43;
+        float inA = step(abs(f.x), widthA);
+        float inB = step(abs(f.y), widthA);
+        float useA = inA * (inB < 0.5 ? 1.0 : over);
+        float useB = inB * (1.0 - useA);
+        float across = useA > 0.5 ? f.x : f.y;
+        float alongBody = useA > 0.5 ? q.y : q.x;
+        float slide = useA > 0.5 ? 1.0 : -1.0;
+        lift = (useA + useB) * sqrt(max(0.0, 1.0 - (across / widthA) * (across / widthA)));
+        colour = stripedBands(u, alongBody * 3.0 + slide * u.flow * 0.45 - u.kick * u.react * 0.4, soft * 3.0) * (useA + useB);
+        // Each body darkens as it dives under the one crossing it.
+        float under = useA > 0.5 ? 1.0 - over : over;
+        float crossing = smoothstep(0.62, 0.40, abs(useA > 0.5 ? f.y : f.x));
+        colour *= 1.0 - 0.45 * (1.0 - crossing) * step(0.5, 1.0 - under) - 0.0 * under;
+    }
+
+    // Round the forms with light: bright where they stand proud, dark in the seams.
+    colour *= 0.30 + 0.85 * lift;
+    colour += u.palette[4].rgb * pow(lift, 6.0) * (0.10 + 0.35 * u.high * u.react + 0.5 * u.kick * u.react);
+
+    // The far end is lost in the dark; the bass lights it.
+    colour *= smoothstep(0.01, 0.16, r);
+    colour += mix(u.palette[3].rgb, u.palette[4].rgb, 0.5) * exp(-r * 16.0) * (0.10 + 0.8 * u.bass * u.react);
+    return float4(colour, 1.0);
+}
+
+static float4 sceneBullseye(float2 uv, Uniforms u)  { return stripedWorld(uv, u, 0.0); }
+static float4 sceneWhirlpool(float2 uv, Uniforms u) { return stripedWorld(uv, u, 1.0); }
+static float4 sceneScales(float2 uv, Uniforms u)    { return stripedWorld(uv, u, 2.0); }
+static float4 sceneSerpent(float2 uv, Uniforms u)   { return stripedWorld(uv, u, 3.0); }
+static float4 sceneRomanesco(float2 uv, Uniforms u) { return stripedWorld(uv, u, 4.0); }
+
+// ---- Light. ----------------------------------------------------------------
+
+// ---- Scene: Seal. Turning seals of interlocking circles. -----------------
+
+// The Flower of Life at `p`: x is the light of its lines, y how many circles overlap here.
+static float2 sealFigure(float2 p, float fine)
+{
+    float4 cell = stripedCell(p);
+    float lines = 0.0;
+    float inside = 0.0;
+    for (int i = 0; i < 7; ++i)
+    {
+        // The nearest centre and the six round it.
+        float a = float(i) * 1.0471976;
+        float2 centre = i == 6 ? float2(0.0) : float2(cos(a), sin(a));
+        float d = length(cell.xy - centre);
+        lines += exp(-abs(d - 1.0) * fine);
+        inside += 1.0 - smoothstep(0.98, 1.0, d);
+    }
+    return float2(lines, inside);
+}
+
+static float4 sceneSeal(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(p);
+
+    // Two seals, one inside the other, turning against each other.
+    float scale = 2.6 + 3.4 * u.chaos;
+    float2 outer = sealFigure(rotate2(p, u.flow * 0.035) * scale, 70.0);
+    float2 inner = sealFigure(rotate2(p, -u.flow * 0.05 + u.morph * 0.5236) * scale * 1.7320508, 55.0);
+
+    // Petals are tinted by how many circles overlap in them; the bass deepens the tint.
+    float3 colour = u.palette[0].rgb;
+    colour += ramp(u, 0.18 + 0.11 * outer.y) * (0.10 + 0.05 * outer.y) * (0.7 + 0.8 * u.bass * u.react);
+
+    // The lines themselves, in light. A kick sends a ring of brightness outward.
+    float ring = exp(-abs(r - (1.0 - u.kick) * 0.9) * 6.0) * u.kick * u.react;
+    colour += mix(u.palette[3].rgb, u.palette[4].rgb, 0.6) * outer.x * (0.55 + 0.5 * u.mid * u.react + 1.2 * ring);
+    colour += u.palette[2].rgb * inner.x * (0.22 + 0.5 * u.high * u.react + 0.6 * ring);
+
+    // The whole figure glows from its middle.
+    colour *= 1.15 - 0.55 * smoothstep(0.0, 0.9, r);
+    colour += u.palette[4].rgb * exp(-r * 7.0) * (0.10 + 0.5 * u.bass * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Radiance. A slow approach toward a source of light. -----------
+
+static float4 sceneRadiance(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    p += 0.03 * float2(sin(u.flow * 0.11), cos(u.flow * 0.09));
+    float r = length(p) + 0.0001;
+    float angle = atan2(p.y, p.x);
+
+    // Shafts: bands of brightness by angle, wide ones and fine ones, turning slowly opposite ways.
+    float count = floor(5.0 + 10.0 * u.chaos + 0.5);
+    float wide = 0.5 + 0.5 * sin(angle * count + u.flow * 0.10 + 2.0 * sin(angle * 2.0 - u.flow * 0.05));
+    float narrow = 0.5 + 0.5 * sin(angle * count * 3.0 - u.flow * 0.17 + 3.0 * sin(angle * 3.0 + u.flow * 0.04));
+    float shafts = pow(wide, 3.0) * 0.7 + pow(narrow, 6.0) * 0.5;
+    shafts *= exp(-r * (1.6 - 0.7 * u.bass * u.react));
+
+    // Halos: rings that drift outward, a new one on each kick.
+    float halos = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        float at = fract(u.flow * 0.035 + float(i) * 0.25);
+        halos += exp(-abs(r - at * 1.2) * (26.0 - 14.0 * at)) * (1.0 - at) * 0.45;
+    }
+    halos += exp(-abs(r - (1.0 - u.kick) * 0.9) * 14.0) * u.kick * u.react * 0.9;
+
+    // The source: white at its heart, the palette's glow around it.
+    float core = 0.030 / (r * r + 0.012) * (0.8 + 0.5 * u.bass * u.react);
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.35 * exp(-r * 1.3);
+    colour += mix(u.palette[2].rgb, u.palette[3].rgb, wide) * shafts * (0.9 + 0.8 * u.mid * u.react);
+    colour += u.palette[3].rgb * halos;
+    colour += u.palette[4].rgb * core;
+
+    // Motes drifting toward you, caught in the light.
+    float2 grid = float2(angle * 7.0, log(r) * 2.2 + u.flow * 0.10);
+    float2 mote = fract(grid) - 0.5;
+    float seed = hash21(floor(grid));
+    colour += u.palette[4].rgb * step(0.80, seed) * exp(-dot(mote, mote) * 220.0) * (0.25 + 0.9 * u.high * u.react) * smoothstep(0.05, 0.3, r);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Nave. An endless hall of pointed arches over a mirror floor. --
+
+// How far `p` lies outside a pointed arch's opening: negative inside it.
+static float naveArch(float2 p, float halfWidth, float springing)
+{
+    if (p.y < springing)
+        return abs(p.x) - halfWidth;
+    float reach = halfWidth * 2.0;
+    return max(length(p - float2(-halfWidth, springing)), length(p - float2(halfWidth, springing))) - reach;
+}
+
+static float4 sceneNave(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = float2((uv.x - 0.5) * aspect, 0.5 - uv.y);
+    screen.y += 0.06;
+
+    float3 colour = u.palette[0].rgb;
+    float spacing = 0.55;
+    float travel = u.flow * 0.20;
+    float passed = floor(travel / spacing);
+    float into = travel - passed * spacing;
+    float floorAt = -0.62;
+
+    // The light at the far end of the hall.
+    float end = length(screen - float2(0.0, 0.02));
+    colour += u.palette[4].rgb * 0.020 / (end * end + 0.010) * (0.6 + 0.6 * u.bass * u.react);
+    colour += u.palette[3].rgb * exp(-end * 5.0) * 0.5;
+
+    for (int i = 11; i >= 0; --i)
+    {
+        float number = passed + float(i) + 1.0;
+        float depth = (float(i) + 1.0) * spacing - into;
+        if (depth < 0.03)
+            continue;
+        float2 at = screen * depth * 1.5;
+
+        // Below the floor everything is seen again, upside down and dimmer.
+        float mirrored = step(at.y, floorAt);
+        if (mirrored > 0.5)
+            at.y = 2.0 * floorAt - at.y;
+
+        float outside = naveArch(at, 0.52, 0.10 + 0.25 * u.chaos);
+        float rib = smoothstep(0.0, 0.004 * depth, outside) * smoothstep(0.13, 0.11, outside); // the stone of the arch
+        float fog = exp(-depth * 0.42);
+
+        // Each arch is lit along its inner edge; light runs down the hall on a kick.
+        float pulse = exp(-abs(depth - (1.0 - u.kick) * 5.0) * 1.6) * u.kick * u.react;
+        float3 stone = ramp(u, 0.25 + 0.30 * fract(number * 0.17 + u.morph * 0.25)) * 0.55;
+        stone += u.palette[3].rgb * exp(-max(outside, 0.0) * 40.0) * (0.55 + 0.6 * u.mid * u.react);
+        stone += u.palette[4].rgb * exp(-max(outside, 0.0) * 90.0) * (0.35 + 1.5 * pulse + 0.4 * u.high * u.react);
+        // The wall beyond the stone is dark, so each arch stands out against the next.
+        float wall = smoothstep(0.11, 0.13, outside);
+        float3 layer = mix(stone, u.palette[0].rgb * 0.5 + u.palette[1].rgb * 0.10, wall);
+        float cover = smoothstep(0.0, 0.004 * depth, outside) * smoothstep(0.03, 0.2, depth);
+        layer = mix(u.palette[0].rgb, layer, fog) * (mirrored > 0.5 ? 0.42 : 1.0);
+        colour = mix(colour, layer, cover * (rib + wall > 0.0 ? 1.0 : 0.0));
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Moire. Two sets of fine rings sliding across each other. ------
+
+static float4 sceneMoire(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+
+    // Two families of rings, almost the same pitch, their centres wandering.
+    float pitch = 34.0 + 50.0 * u.chaos;
+    float2 c1 = 0.22 * float2(sin(u.flow * 0.13), cos(u.flow * 0.17 + u.morph));
+    float2 c2 = 0.22 * float2(cos(u.flow * 0.11 + 1.0), sin(u.flow * 0.15)) * (1.0 + 0.5 * u.bass * u.react);
+    float a = length(p - c1) * pitch * 6.28318530718;
+    float b = length(p - c2) * pitch * 1.045 * 6.28318530718 - u.flow * 0.6;
+
+    float soft = pitch * 14.0 / u.resolution.y;
+    float fine = smoothstep(-soft, soft, sin(a)) * smoothstep(-soft, soft, sin(b));
+    // Where the two fall in step the picture brightens: these broad fringes are the pattern.
+    float fringe = 0.5 + 0.5 * cos(a - b);
+
+    float3 ink = mix(u.palette[4].rgb, wheel(u, 0.35 * fringe + u.flow * 0.02 + u.morph * 0.25), 0.7) * 0.75;
+    float3 colour = mix(u.palette[0].rgb, ink, fine) * (0.40 + 1.0 * fringe);
+    colour += u.palette[3].rgb * pow(fringe, 4.0) * (0.10 + 0.5 * u.kick * u.react + 0.25 * u.high * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Slitscan. Four walls of streaming colour. --------------------
+
+static float4 sceneSlitscan(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    p = rotate2(p, 0.10 * sin(u.flow * 0.06) + u.morph * 0.7854);
+
+    // A square corridor: which wall this is, how far down it, and where across it.
+    float reach = max(abs(p.x), abs(p.y)) + 0.0001;
+    float depth = 0.30 / reach;
+    float sideways = abs(p.x) > abs(p.y) ? p.y / reach : p.x / reach;
+    float wall = abs(p.x) > abs(p.y) ? (p.x > 0.0 ? 0.0 : 2.0) : (p.y > 0.0 ? 1.0 : 3.0);
+
+    // Streaks run the length of each wall: their colour depends on where
+    // they are across it, and only slowly on how far down.
+    float lanes = 10.0 + 30.0 * u.chaos;
+    float lane = floor(sideways * lanes) + wall * 61.0;
+    float within = fract(sideways * lanes);
+    float seed = hash21(float2(lane, 3.0));
+    float stream = log(depth + 0.2) * (2.2 + 2.0 * seed) + u.flow * (0.5 + 1.2 * seed);
+    float dash = smoothstep(0.38, 0.62, valueNoise(float2(stream * 2.2, lane)));
+
+    float3 tint = wheel(u, seed + 0.08 * stream + u.flow * 0.01);
+    float3 colour = tint * (0.10 + 0.90 * dash) * smoothstep(0.0, 0.12, within) * smoothstep(1.0, 0.88, within);
+    colour *= 0.6 + 0.9 * u.bass * u.react * dash;
+
+    // The corners of the corridor are dark seams; the vanishing point glows.
+    float corner = abs(abs(p.x) - abs(p.y)) / reach;
+    colour *= smoothstep(0.0, 0.05, corner);
+    colour *= smoothstep(0.0, 0.10, reach);
+    colour += u.palette[4].rgb * exp(-reach * 18.0) * (0.25 + 1.0 * u.kick * u.react);
+    colour += u.palette[4].rgb * dash * 0.25 * u.high * u.react;
+    return float4(u.palette[0].rgb * 0.5 + colour, 1.0);
+}
+
+// ---- Scene: Wormhole. A tube of light that snakes away ahead. -------------
+
+static float4 sceneWormhole(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+
+    // The tube bends: further rings sit further off to one side. Find how
+    // deep this point of the wall is by guessing and correcting.
+    float bend = 0.16 + 0.22 * u.chaos;
+    float depth = 0.32 / (length(p) + 0.02);
+    float2 middle = float2(0.0);
+    for (int i = 0; i < 4; ++i)
+    {
+        float far = 1.0 - exp(-depth * 0.22); // 0 near, 1 far
+        middle = bend * far * float2(sin(depth * 0.33 + u.flow * 0.23), cos(depth * 0.27 + u.flow * 0.19 + u.morph));
+        depth = 0.32 / (length(p - middle) + 0.02);
+    }
+    float2 q = p - middle;
+    float r = length(q);
+    float angle = atan2(q.y, q.x);
+
+    // The wall: rings going by, and lines running its length.
+    float along = depth + u.flow * 1.1;
+    float rings = pow(0.5 + 0.5 * sin(log(depth + 0.3) * 14.0 + u.flow * 2.4), 5.0);
+    float lines = pow(0.5 + 0.5 * sin(angle * 12.0 + 0.8 * sin(along * 0.5)), 10.0);
+    float glowing = 0.5 + 0.5 * sin(along * 0.45 - u.flow * 0.3 + angle);
+
+    float3 colour = u.palette[0].rgb;
+    float3 tint = wheel(u, along * 0.035 + 0.15 * glowing);
+    colour += tint * (0.03 + 0.60 * rings + 0.22 * lines) * (0.6 + 0.8 * u.bass * u.react);
+    colour += u.palette[4].rgb * rings * lines * (0.5 + 0.8 * u.high * u.react);
+
+    // A kick sends a bright ring down the tube.
+    colour += u.palette[4].rgb * exp(-abs(depth - (1.0 - u.kick) * 9.0) * 1.2) * u.kick * u.react * 0.9;
+
+    // Far away the tube fades into the light at its end.
+    float fade = exp(-depth * 0.10);
+    colour = mix(u.palette[0].rgb, colour, smoothstep(0.02, 0.3, fade));
+    colour += mix(u.palette[3].rgb, u.palette[4].rgb, 0.5) * exp(-r * 22.0) * (0.3 + 0.8 * u.bass * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Prism. Nested rings of glowing polygons, twisting. ------------
+
+static float4 scenePrism(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+
+    float sides = floor(3.0 + 5.0 * u.chaos + 0.5);
+    float wedge = 6.28318530718 / sides;
+    float spacing = 0.5;
+    float travel = u.flow * 0.30;
+    float passed = floor(travel / spacing);
+    float into = travel - passed * spacing;
+
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.15 * exp(-length(p) * 3.0);
+    for (int i = 0; i < 14; ++i)
+    {
+        float number = passed + float(i) + 1.0;
+        float depth = (float(i) + 1.0) * spacing - into;
+        // Each gate is turned a little from the one before; the twist breathes.
+        float turn = number * (0.20 + 0.14 * sin(u.flow * 0.07 + u.morph)) + u.flow * 0.05;
+        float2 at = rotate2(p, turn) * depth;
+        float angle = atan2(at.y, at.x);
+        float folded = angle - wedge * floor(angle / wedge + 0.5);
+        float edge = length(at) * cos(folded) - 0.62; // distance from the polygon's outline
+
+        float fine = 0.006 * depth;
+        float line = exp(-abs(edge) / (fine * 1.6));
+        float halo = exp(-abs(edge) * 9.0 / depth) * 0.20;
+        float fog = exp(-depth * 0.36) * smoothstep(0.02, 0.25, depth);
+        float pulse = exp(-abs(depth - (1.0 - u.kick) * 6.0) * 1.4) * u.kick * u.react;
+
+        float3 tint = wheel(u, number * 0.09 + u.flow * 0.01);
+        colour += tint * (line * (0.9 + 0.6 * u.mid * u.react) + halo * (0.6 + 1.2 * u.bass * u.react)) * fog;
+        colour += u.palette[4].rgb * line * fog * (0.25 * u.high * u.react + 1.6 * pulse);
+    }
+    return float4(colour, 1.0);
+}
+
 // ---- Frame: symmetry and trails. --------------------------------------
 
 static float2 foldSymmetry(float2 uv, float symmetry, float aspect)
@@ -2334,6 +2928,76 @@ fragment float4 fs_scene_tessellate(VertexOut in [[stage_in]], constant Uniforms
     return sceneTessellate(in.uv, u);
 }
 
+fragment float4 fs_scene_bullseye(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneBullseye(in.uv, u);
+}
+
+fragment float4 fs_scene_whirlpool(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneWhirlpool(in.uv, u);
+}
+
+fragment float4 fs_scene_scales(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneScales(in.uv, u);
+}
+
+fragment float4 fs_scene_serpent(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneSerpent(in.uv, u);
+}
+
+fragment float4 fs_scene_romanesco(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneRomanesco(in.uv, u);
+}
+
+fragment float4 fs_scene_seal(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneSeal(in.uv, u);
+}
+
+fragment float4 fs_scene_radiance(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneRadiance(in.uv, u);
+}
+
+fragment float4 fs_scene_nave(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneNave(in.uv, u);
+}
+
+fragment float4 fs_scene_moire(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMoire(in.uv, u);
+}
+
+fragment float4 fs_scene_slitscan(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneSlitscan(in.uv, u);
+}
+
+fragment float4 fs_scene_wormhole(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneWormhole(in.uv, u);
+}
+
+fragment float4 fs_scene_prism(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return scenePrism(in.uv, u);
+}
+
+fragment float4 fs_scene_lattice(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneLattice(in.uv, u);
+}
+
+fragment float4 fs_scene_dust(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneDust(in.uv, u);
+}
+
 fragment float4 fs_scene_spectra(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
                                  texture2d<float> data [[texture(0)]], sampler s [[sampler(0)]])
 {
@@ -2390,6 +3054,36 @@ vertex PointOut vs_scene_galaxy(uint vid [[vertex_id]], constant Uniforms& u [[b
 fragment float4 fs_scene_galaxy(PointOut in [[stage_in]], float2 coord [[point_coord]])
 {
     return galaxySprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_spirograph(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = spirographPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = spirographColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_spirograph(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return spirographSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_starfield(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = starfieldPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = starfieldColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_starfield(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return starfieldSprite(coord, in.colour);
 }
 
 fragment float4 fs_frame(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
