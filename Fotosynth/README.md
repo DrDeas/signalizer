@@ -9,11 +9,11 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Forty-nine scenes so far, all drawn through the shared symmetry, trails and bloom
-pipeline in eight palettes. The Scene and Preset menus open onto groups
+Seventy-nine scenes so far, all drawn through the shared symmetry, trails and
+bloom pipeline in eight palettes. The Scene and Preset menus open onto groups
 first (Flow, Geometry, Tunnels, Hypnotic, Striped worlds, Light, Fractals,
-Fractal architecture, After Escher, Landscapes, Cosmos, Classics, Signal),
-and each group onto its own scenes or presets:
+Fractal architecture, After Escher, Forms in motion, Landscapes, Cosmos,
+Classics, Signal), and each group onto its own scenes or presets:
 
 - **Drift** - folding, domain-warped smoke
 - **Monolith** - a folded crystal structure the camera circles; accents regrow it
@@ -62,6 +62,21 @@ and each group onto its own scenes or presets:
 - **Dust** - cubes scattered into clusters of clusters, drifting apart and gathering
 - **Spirograph** - looping curves that slowly redraw themselves, 150,000 points
 - **Starfield** - the classic: stars drifting past
+- **Horns**, **Tidal**, **Shapeshifter**, **Budding**, **Living**, **Toadstool**, **Anemone** - seven
+  more striped worlds: curling horns, domes that rise into peaks, forms melting between dome and
+  star, domes crowned with circling smaller ones, bullseyes that merge and part, ringed caps on
+  striped stalks, and swaying tentacles
+- **Hall**, **Reef**, **Snowflake**, **Pipeworks**, **Arcade** - more fractal architecture: pyramids
+  reaching in from every wall, cubes budding cubes, a Koch snowflake vault, a Hilbert curve pipe
+  with light running along it, and forking trees that knit a vault
+- **Cubes**, **Crystal**, **Grove**, **Polymorph** - solid forms in motion: tumbling cubes, a throat
+  of crystal shards, ranks of slabs rising in waves, solids melting between diamond, ball and cube
+- **Rings**, **Ribbons**, **Helix**, **Blooms**, **Jellyfish** - forms drawn in points: gyroscope
+  hoops, silk bands, a double helix, dandelion heads, pulsing jellyfish
+- **Pipe Dream**, **Fireworks**, **Embers**, **Glyphs**, **Mystify**, **Bubbles**, **Aquarium** - the
+  screensaver classics
+- **Lotus** - great flowers of light that open ring by ring
+- **Kaleido** - a tunnel whose walls are a slowly morphing fractal
 
 Presets: ten built-in looks, plus your own, saved as small files in
 `~/Library/Application Support/Fotosynth/Presets`.

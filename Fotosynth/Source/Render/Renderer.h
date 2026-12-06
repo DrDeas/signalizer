@@ -51,6 +51,10 @@
 /// Returns nil before the first frame.
 - (NSData*)copyOutputPixelsWidth:(NSUInteger*)width height:(NSUInteger*)height;
 
+/// Scenes are built the first time each is shown. This builds them all
+/// now, and reports the first that fails: for tests.
+- (BOOL)buildEveryScene:(NSString**)error;
+
 /// For tests. How many pixels hold a value that is not a number (or is
 /// infinite): in the scene as just drawn, or in the picture kept between frames.
 - (NSUInteger)brokenPixelsInScene;

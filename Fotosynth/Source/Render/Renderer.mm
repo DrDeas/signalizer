@@ -77,7 +77,8 @@ namespace
 {
     id<MTLDevice> _device;
     id<MTLCommandQueue> _queue;
-    id<MTLRenderPipelineState> _scenePipelines[fotosynth::numScenes];
+    id<MTLRenderPipelineState> _scenePipelines[fotosynth::numScenes]; ///< each built the first time its scene is shown
+    id<MTLLibrary> _library;
     id<MTLRenderPipelineState> _framePipeline, _brightPipeline, _blurPipeline, _outputPipeline;
     id<MTLSamplerState> _sampler;
     id<MTLTexture> _audioData;
@@ -113,6 +114,26 @@ namespace
 
     Uniforms _outputUniforms;
     fotosynth::RenderStats _stats;
+}
+
+/// The pipeline for a scene, built on first use. Nil if it cannot be built.
+- (id<MTLRenderPipelineState>)pipelineForScene:(int)scene error:(NSString**)error
+{
+    if (_scenePipelines[scene] == nil)
+    {
+        NSString* fragment = [NSString stringWithUTF8String:fotosynth::scenes[scene].fragment];
+        NSString* vertex = fotosynth::scenes[scene].vertex != nullptr ? [NSString stringWithUTF8String:fotosynth::scenes[scene].vertex] : nil;
+        _scenePipelines[scene] = [self pipelineWithLibrary:_library vertex:vertex fragment:fragment format:workingFormat error:error];
+    }
+    return _scenePipelines[scene];
+}
+
+- (BOOL)buildEveryScene:(NSString**)error
+{
+    for (int i = 0; i < fotosynth::numScenes; ++i)
+        if ([self pipelineForScene:i error:error] == nil)
+            return NO;
+    return YES;
 }
 
 /// A pipeline for one pass. `vertex` is nil for a full-screen pass. A pass
@@ -170,14 +191,9 @@ namespace
         return nil;
     }
 
-    for (int i = 0; i < fotosynth::numScenes; ++i)
-    {
-        NSString* fragment = [NSString stringWithUTF8String:fotosynth::scenes[i].fragment];
-        NSString* vertex = fotosynth::scenes[i].vertex != nullptr ? [NSString stringWithUTF8String:fotosynth::scenes[i].vertex] : nil;
-        _scenePipelines[i] = [self pipelineWithLibrary:library vertex:vertex fragment:fragment format:workingFormat error:error];
-        if (_scenePipelines[i] == nil)
-            return nil;
-    }
+    // With dozens of scenes, building every one's pipeline here would hold
+    // up the window. Each is built when its scene is first shown instead.
+    _library = library;
     _framePipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_frame" format:workingFormat error:error];
     _brightPipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_bright" format:workingFormat error:error];
     _blurPipeline = [self pipelineWithLibrary:library vertex:nil fragment:@"fs_blur" format:workingFormat error:error];
@@ -419,7 +435,13 @@ namespace
                           bytesPerRow:fotosynth::audioDataWidth * sizeof(float)];
     }
 
-    if (info.pointCount > 0)
+    id<MTLRenderPipelineState> scenePipeline = [self pipelineForScene:scene error:nil];
+
+    if (scenePipeline == nil)
+    {
+        // The scene could not be built on this Mac: leave the picture as it was.
+    }
+    else if (info.pointCount > 0)
     {
         // A scene drawn as points: start from the background colour and
         // add the light of every point.
@@ -430,14 +452,14 @@ namespace
         pass.colorAttachments[0].clearColor = MTLClearColorMake(_palette[0][0], _palette[0][1], _palette[0][2], 1.0);
 
         id<MTLRenderCommandEncoder> encoder = [commandBuffer renderCommandEncoderWithDescriptor:pass];
-        [encoder setRenderPipelineState:_scenePipelines[scene]];
+        [encoder setRenderPipelineState:scenePipeline];
         [encoder setVertexBytes:&uniforms length:sizeof(uniforms) atIndex:0];
         [encoder drawPrimitives:MTLPrimitiveTypePoint vertexStart:0 vertexCount:(NSUInteger) info.pointCount];
         [encoder endEncoding];
     }
     else
     {
-        [self runPass:_scenePipelines[scene] on:commandBuffer target:_sceneTexture uniforms:uniforms
+        [self runPass:scenePipeline on:commandBuffer target:_sceneTexture uniforms:uniforms
              textureA:info.usesAudioData ? _audioData : nil textureB:nil];
     }
     [self runPass:_framePipeline on:commandBuffer target:picture uniforms:uniforms textureA:_sceneTexture textureB:previous];

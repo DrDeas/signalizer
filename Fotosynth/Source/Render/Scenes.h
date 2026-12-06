@@ -11,11 +11,11 @@
 namespace fotosynth
 {
     /// The groups the scene menu is divided into, in the order they are shown.
-    enum class SceneGroup { flow, geometry, tunnels, hypnotic, striped, light, fractals, architecture, escher, landscapes, cosmos, classics, signal };
+    enum class SceneGroup { flow, geometry, tunnels, hypnotic, striped, light, fractals, architecture, escher, forms, landscapes, cosmos, classics, signal };
 
     inline constexpr const char* const sceneGroupNames[] = {
         "Flow", "Geometry", "Tunnels", "Hypnotic", "Striped worlds", "Light", "Fractals", "Fractal architecture", "After Escher",
-        "Landscapes", "Cosmos", "Classics", "Signal",
+        "Forms in motion", "Landscapes", "Cosmos", "Classics", "Signal",
     };
     inline constexpr int numSceneGroups = (int) (sizeof(sceneGroupNames) / sizeof(sceneGroupNames[0]));
 
@@ -82,6 +82,36 @@ namespace fotosynth
         { "Dust",        "fs_scene_dust",        nullptr,                0,      false, SceneGroup::architecture },
         { "Spirograph",  "fs_scene_spirograph",  "vs_scene_spirograph",  150000, false, SceneGroup::geometry },
         { "Starfield",   "fs_scene_starfield",   "vs_scene_starfield",   30000,  false, SceneGroup::classics },
+        { "Horns", "fs_scene_horns", nullptr, 0, false, SceneGroup::striped },
+        { "Tidal", "fs_scene_tidal", nullptr, 0, false, SceneGroup::striped },
+        { "Shapeshifter", "fs_scene_shapeshifter", nullptr, 0, false, SceneGroup::striped },
+        { "Budding", "fs_scene_budding", nullptr, 0, false, SceneGroup::striped },
+        { "Living", "fs_scene_living", nullptr, 0, false, SceneGroup::striped },
+        { "Toadstool", "fs_scene_toadstool", nullptr, 0, false, SceneGroup::striped },
+        { "Anemone", "fs_scene_anemone", nullptr, 0, false, SceneGroup::striped },
+        { "Hall", "fs_scene_hall", nullptr, 0, false, SceneGroup::architecture },
+        { "Reef", "fs_scene_reef", nullptr, 0, false, SceneGroup::architecture },
+        { "Cubes", "fs_scene_cubes", nullptr, 0, false, SceneGroup::forms },
+        { "Crystal", "fs_scene_crystal", nullptr, 0, false, SceneGroup::forms },
+        { "Grove", "fs_scene_grove", nullptr, 0, false, SceneGroup::forms },
+        { "Polymorph", "fs_scene_polymorph", nullptr, 0, false, SceneGroup::forms },
+        { "Snowflake", "fs_scene_snowflake", nullptr, 0, false, SceneGroup::architecture },
+        { "Pipeworks", "fs_scene_pipeworks", nullptr, 0, false, SceneGroup::architecture },
+        { "Pipe Dream", "fs_scene_pipedream", nullptr, 0, false, SceneGroup::classics },
+        { "Arcade", "fs_scene_arcade", nullptr, 0, false, SceneGroup::architecture },
+        { "Rings", "fs_scene_rings", "vs_scene_rings", 110000, false, SceneGroup::forms },
+        { "Ribbons", "fs_scene_ribbons", "vs_scene_ribbons", 140000, false, SceneGroup::forms },
+        { "Helix", "fs_scene_helix", "vs_scene_helix", 90000, false, SceneGroup::forms },
+        { "Blooms", "fs_scene_blooms", "vs_scene_blooms", 150000, false, SceneGroup::forms },
+        { "Jellyfish", "fs_scene_jellyfish", "vs_scene_jellyfish", 120000, false, SceneGroup::forms },
+        { "Fireworks", "fs_scene_fireworks", "vs_scene_fireworks", 90000, false, SceneGroup::classics },
+        { "Embers", "fs_scene_embers", "vs_scene_embers", 110000, false, SceneGroup::classics },
+        { "Glyphs", "fs_scene_glyphs", nullptr, 0, false, SceneGroup::classics },
+        { "Mystify", "fs_scene_mystify", nullptr, 0, false, SceneGroup::classics },
+        { "Bubbles", "fs_scene_bubbles", nullptr, 0, false, SceneGroup::classics },
+        { "Aquarium", "fs_scene_aquarium", nullptr, 0, false, SceneGroup::classics },
+        { "Lotus", "fs_scene_lotus", nullptr, 0, false, SceneGroup::light },
+        { "Kaleido", "fs_scene_kaleido", nullptr, 0, false, SceneGroup::tunnels },
     };
 
     inline constexpr int numScenes = (int) (sizeof(scenes) / sizeof(scenes[0]));

@@ -767,6 +767,297 @@ static float4 pointProject(float3 rel, Uniforms u, float baseSize, float deep, f
     return float4(rel.x * focal / aspect, -rel.y * focal, light, shown);
 }
 
+// Four random numbers for point `id`, each drawn from the one before so none march in step.
+static float4 pointHash(float id)
+{
+    float h1 = hash11(id * 0.731 + 1.3);
+    float h2 = hash11(h1 * 917.3 + id * 0.0131);
+    float h3 = hash11(h2 * 613.7 + id * 0.0173);
+    float h4 = hash11(h3 * 431.1 + id * 0.0191);
+    return float4(h1, h2, h3, h4);
+}
+
+// A direction, evenly spread over the sphere, from two random numbers.
+static float3 pointDirection(float a, float b)
+{
+    float z = 1.0 - 2.0 * a;
+    float r = sqrt(max(0.0, 1.0 - z * z));
+    return float3(r * cos(b * 6.28318530718), z, r * sin(b * 6.28318530718));
+}
+
+// ---- Scene: Rings. Paired hoops rocking against each other like a gyroscope.
+
+static float4 ringsPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float deep = 14.4;
+    float pair = floor(h.x * 16.0);
+    float hoop = step(0.5, h.y);
+    float z = wrap(pair * 0.9 - u.flow * 0.40, deep);
+    float a = h.z * 6.28318530718;
+    float rock = (0.35 + 0.6 * u.chaos) * sin(u.flow * 0.45 + pair * 1.3 + u.morph) * (1.0 + 0.4 * u.bass * u.react);
+    float3 p = float3(cos(a), sin(a), 0.0) * (0.95 + 0.10 * hoop + (h.w - 0.5) * 0.03);
+    if (hoop < 0.5)
+        p.yz = rotate2(p.yz, rock);
+    else
+        p.xz = rotate2(p.xz, -rock);
+    return pointProject(p + float3(0.0, 0.0, z), u, 2.0 + 2.0 * h.w * (1.0 + 0.8 * u.kick * u.react), deep, 0.16, 2.6);
+}
+
+static float3 ringsColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float pair = floor(h.x * 16.0);
+    float3 c = wheel(u, pair * 0.11 + step(0.5, h.y) * 0.5 + u.flow * 0.01);
+    float chase = pow(0.5 + 0.5 * sin(h.z * 6.28318530718 * 2.0 - u.flow * 1.2), 3.0);
+    return c * (0.35 + 0.8 * chase) * (0.55 + 0.80 * u.heat) * (0.8 + 0.6 * u.bass * u.react) + u.palette[4].rgb * chase * 0.5 * u.high * u.react;
+}
+
+static float4 ringsSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
+// ---- Scene: Ribbons. Long bands of colour weaving and twisting round you. --
+
+static float4 ribbonsPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float deep = 12.0;
+    float ribbon = floor(h.x * 6.0);
+    float z = wrap(h.y * deep - u.flow * 0.35, deep);
+    float along = z + u.flow * 0.35;
+    float across = (h.z * 2.0 - 1.0) * (0.10 + 0.14 * u.chaos);
+
+    float angle = ribbon * 1.0471976 + 0.9 * sin(along * 0.45 + ribbon * 2.0) + u.flow * 0.03 + u.morph * 0.4;
+    float radius = 0.80 + 0.30 * sin(along * 0.37 + ribbon * 1.3) + 0.10 * u.bass * u.react;
+    float2 outward = float2(cos(angle), sin(angle));
+    float2 sideways = float2(-outward.y, outward.x);
+    float twist = along * 0.9 + ribbon;
+    float2 xy = outward * radius + across * (cos(twist) * outward + sin(twist) * sideways);
+    return pointProject(float3(xy, z), u, 1.8 + 1.4 * h.w, deep, 0.17, 2.4);
+}
+
+static float3 ribbonsColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float ribbon = floor(h.x * 6.0);
+    // Colour varies across the band, like silk catching the light.
+    float sheen = 0.5 + 0.5 * cos(h.z * 6.28318530718);
+    float3 c = mix(wheel(u, ribbon / 6.0 + u.morph * 0.25), u.palette[4].rgb, 0.45 * sheen * sheen);
+    return c * (0.40 + 0.6 * sheen) * (0.55 + 0.80 * u.heat) * (0.8 + 0.6 * u.mid * u.react + 0.6 * u.kick * u.react);
+}
+
+static float4 ribbonsSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
+// ---- Scene: Helix. Twin strands and their rungs, turning. -----------------
+
+static float4 helixPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float wind = 1.6 + 1.6 * u.chaos;
+    float radius = 0.48 * (1.0 + 0.12 * u.bass * u.react);
+    float t = h.x * 2.0 - 1.0;   // along the helix
+    float x = t * 3.4;
+    float3 p;
+    if (h.y < 0.80)
+    {
+        float turn = x * wind + u.flow * 0.5 + (h.y < 0.40 ? 0.0 : 3.14159265);
+        float2 off = (float2(h.z, h.w) - 0.5) * 0.05;
+        p = float3(x, radius * sin(turn) + off.x, radius * cos(turn) + off.y);
+    }
+    else
+    {
+        // A rung, at regular steps along the strands.
+        float step_ = 3.14159265 / (wind * 5.0);
+        float xr = floor(x / step_ + 0.5) * step_;
+        float turn = xr * wind + u.flow * 0.5;
+        float across = h.z * 2.0 - 1.0;
+        p = float3(xr, radius * across * sin(turn), radius * across * cos(turn));
+    }
+    // The whole helix leans away from you and sways.
+    p.xz = rotate2(p.xz, 0.45 + 0.20 * sin(u.flow * 0.07 + u.morph));
+    p.xy = rotate2(p.xy, 0.18 * sin(u.flow * 0.05));
+    return pointProject(p + float3(0.0, 0.0, 2.7), u, 2.0 + 2.6 * h.w * h.w * (1.0 + 0.7 * u.kick * u.react), 9.0, 0.12, 2.2);
+}
+
+static float3 helixColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float3 c = h.y < 0.40 ? u.palette[3].rgb : h.y < 0.80 ? u.palette[2].rgb : mix(u.palette[4].rgb, u.palette[3].rgb, 0.3) * 0.7;
+    float chase = pow(0.5 + 0.5 * sin(h.x * 20.0 - u.flow * 1.5), 4.0);
+    return c * (0.55 + 0.6 * chase) * (0.55 + 0.80 * u.heat) * (0.8 + 0.6 * u.bass * u.react) + u.palette[4].rgb * chase * 0.5 * u.high * u.react;
+}
+
+static float4 helixSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
+// ---- Scene: Blooms. Seeds of light that open into dandelion heads. --------
+
+static float4 bloomsPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float deep = 11.0;
+    float bloom = floor(h.x * 36.0);
+    float b1 = hash11(bloom * 3.17 + 0.5);
+    float b2 = hash11(bloom * 5.31 + 1.7);
+    float z = wrap(b1 * deep * 7.0 + bloom * deep / 36.0 - u.flow * 0.30, deep);
+    float around = b2 * 6.28318530718;
+    float3 centre = float3((0.55 + 1.5 * b1) * cos(around), (0.55 + 1.5 * b1) * sin(around) * 0.8, z);
+
+    // Each opens as you near it, and swells on a kick.
+    float open = smoothstep(deep * 0.95, 2.5, z) * (1.0 + 0.25 * u.kick * u.react + 0.15 * u.bass * u.react);
+    float spokes = 40.0 + 60.0 * u.chaos;
+    float spoke = floor(h.y * spokes);
+    float3 dir = pointDirection((spoke + 0.5) / spokes, spoke * 0.61803399 + b1);
+    float3 p;
+    if (h.z < 0.30)
+        p = dir * h.w * 0.36 * open;                                           // the stem of a seed
+    else
+        p = dir * 0.36 * open + pointDirection(h.w, h.z * 3.3) * 0.035 * open; // the tuft at its end
+    return pointProject(centre + p, u, 1.6 + 2.0 * step(0.30, h.z) * h.w, deep, 0.20, 2.4);
+}
+
+static float3 bloomsColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float bloom = floor(h.x * 36.0);
+    float3 c = mix(ramp(u, 0.40 + 0.5 * hash11(bloom * 7.7)), u.palette[4].rgb, step(0.30, h.z) * 0.55);
+    return c * (0.55 + 0.80 * u.heat) * (0.75 + 0.6 * u.mid * u.react + 0.7 * u.kick * u.react);
+}
+
+static float4 bloomsSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
+// ---- Scene: Jellyfish. Luminous jellyfish pulsing through dark water. -----
+
+static float4 jellyfishPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float deep = 9.0;
+    float jelly = floor(h.x * 14.0);
+    float j1 = hash11(jelly * 3.17 + 0.5);
+    float j2 = hash11(jelly * 5.31 + 1.7);
+    float3 centre = float3((j1 - 0.5) * 4.2, wrap(j2 * 5.0 + u.flow * (0.05 + 0.05 * j1), 5.0) - 2.5,
+                           wrap(j2 * deep * 3.0 + jelly * deep / 14.0 - u.flow * 0.12, deep));
+
+    // The bell squeezes and relaxes; the bass makes each stroke stronger.
+    float stroke = sin(u.flow * (0.9 + 0.5 * j1) + jelly * 2.0);
+    float squeeze = 1.0 - (0.16 + 0.14 * u.bass * u.react) * stroke;
+    float size = 0.22 + 0.16 * j2;
+    float around = h.z * 6.28318530718;
+    float3 p;
+    if (h.y < 0.55)
+    {
+        // The bell: a dome, denser at its rim.
+        float down = sqrt(h.w) * 1.5707963;
+        p = float3(sin(down) * cos(around) * squeeze, cos(down) / squeeze * 0.85, sin(down) * sin(around) * squeeze) * size;
+    }
+    else
+    {
+        // Tentacles trailing from the rim, with waves running down them.
+        float strand = floor(h.z * (8.0 + 16.0 * u.chaos));
+        float sa = strand * 2.39996323;
+        float hang = h.w * (0.9 + 1.2 * j1) * size * 3.0;
+        float wave = 0.05 * sin(hang * 14.0 - u.flow * 2.6 + strand) * (0.3 + hang * 2.0);
+        float rim = (0.55 + 0.45 * hash11(strand * 1.7 + jelly)) * squeeze;
+        p = float3(rim * cos(sa) * size + wave, -hang - 0.12 * size * stroke, rim * sin(sa) * size + wave * 0.6);
+    }
+    // Up is up: the bell above, the tentacles trailing below, the whole animal rising.
+    p.y = -p.y;
+    centre.y = -centre.y;
+    return pointProject(centre + p + float3(0.0, 0.0, 0.8), u, 1.8 + 2.0 * h.w * step(h.y, 0.55), deep + 1.0, 0.16, 4.5);
+}
+
+static float3 jellyfishColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float jelly = floor(h.x * 14.0);
+    float3 body = ramp(u, 0.42 + 0.5 * hash11(jelly * 7.7));
+    float3 c = h.y < 0.55 ? mix(body, u.palette[4].rgb, 0.5 * h.w * h.w) : body * 0.55;
+    float pulse = 0.6 + 0.4 * sin(u.flow * (0.9 + 0.5 * hash11(jelly * 3.17 + 0.5)) + jelly * 2.0);
+    return c * pulse * (0.55 + 0.80 * u.heat) * (0.8 + 0.5 * u.mid * u.react + 0.8 * u.kick * u.react);
+}
+
+static float4 jellyfishSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
+// ---- Scene: Fireworks. Shells bursting ahead, beside, above and below. -----
+
+static float4 fireworksPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float shells = 9.0;
+    float shell = floor(h.x * shells);
+    float length_ = 3.4;
+    float clock = u.time * (0.75 + 0.5 * u.chaos) / length_ + shell / shells + hash11(shell * 1.9) * 0.3;
+    float round_ = floor(clock);
+    float age = (clock - round_) * length_;            // seconds since this shell went up
+    float s1 = hash11(shell * 3.17 + round_ * 7.7);
+    float s2 = hash11(shell * 5.31 + round_ * 3.3);
+    float3 burstAt = float3((s1 - 0.5) * 3.6, (s2 - 0.35) * 1.8, 2.4 + 2.2 * hash11(s1 * 91.0));
+
+    float rise = 0.55;
+    float3 p;
+    float light;
+    if (age < rise)
+    {
+        // The shell climbing: a short streak of sparks.
+        float up = age / rise;
+        p = float3(burstAt.x, mix(-1.6, burstAt.y, up * (2.0 - up)) - h.y * 0.12, burstAt.z) + (float3(h.z, h.w, h.y) - 0.5) * 0.02;
+        light = step(h.w, 0.12) * 0.8;
+    }
+    else
+    {
+        float t = age - rise;
+        float3 dir = pointDirection(h.y, h.z);
+        float speed = (0.75 + 0.35 * h.w) * (0.8 + 0.5 * s2);
+        p = burstAt + dir * speed * (1.0 - exp(-t * 1.9)) * 0.62 + float3(0.0, -0.11 * t * t, 0.0);
+        float fade = max(0.0, 1.0 - t / (length_ - rise));
+        light = fade * fade * (1.2 + 1.2 * exp(-t * 6.0)) * (0.7 + 0.3 * sin(u.time * 30.0 * h.w + h.z * 40.0) * step(0.5, fade < 0.5 ? 1.0 : 0.0));
+    }
+    p.y = -p.y; // up is up: shells climb, sparks fall
+    float4 placed = pointProject(p, u, 2.0 + 2.2 * h.w, 20.0, 0.08, 4.5);
+    placed.z *= light * (0.8 + 0.7 * u.kick * u.react + 0.4 * u.bass * u.react);
+    return placed;
+}
+
+static float3 fireworksColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float shells = 9.0;
+    float shell = floor(h.x * shells);
+    float clock = u.time * (0.75 + 0.5 * u.chaos) / 3.4 + shell / shells + hash11(shell * 1.9) * 0.3;
+    float tintAt = hash11(shell * 2.3 + floor(clock) * 5.1);
+    // Each shell in one colour, its sparks paling toward white at their hearts.
+    float3 c = mix(wheel(u, tintAt + u.morph * 0.25), u.palette[4].rgb, 0.25 + 0.3 * h.w);
+    return c * (0.55 + 0.80 * u.heat);
+}
+
+static float4 fireworksSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
+// ---- Scene: Embers. Swirling ribbons of sparks. ---------------------------
+
+static float4 embersPosition(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    float deep = 12.0;
+    float stream = floor(h.x * 7.0);
+    float z = wrap(h.y * deep - u.flow * (0.55 + 0.25 * hash11(stream * 1.3)), deep);
+    float along = z + u.flow * 0.2;
+    float angle = stream * 0.8975979 + along * (0.55 + 0.5 * u.chaos) + 0.7 * sin(along * 0.4 + stream + u.flow * 0.1) + u.morph * 0.5;
+    float radius = 0.75 + 0.35 * sin(along * 0.3 + stream * 1.7) + 0.10 * u.bass * u.react;
+    // Sparks scatter from the heart of each stream, most close in.
+    float3 loose = pointDirection(h.z, h.w) * (0.02 + 0.22 * h.z * h.z * h.z) * (1.0 + 0.8 * u.kick * u.react);
+    float3 p = float3(radius * cos(angle), radius * sin(angle), z) + loose;
+    return pointProject(p, u, 1.4 + 3.0 * h.w * h.w * h.w, deep, 0.16, 3.0);
+}
+
+static float3 embersColour(float id, Uniforms u)
+{
+    float4 h = pointHash(id);
+    // Hot at the heart of the stream, cooling as they scatter.
+    float3 c = ramp(u, 0.92 - 0.55 * h.z);
+    float flicker = 0.7 + 0.3 * sin(u.time * (3.0 + 9.0 * h.w) + h.w * 50.0);
+    return c * flicker * (0.55 + 0.80 * u.heat) * (0.8 + 0.6 * u.bass * u.react) + u.palette[4].rgb * step(0.985, h.w) * u.high * u.react * 3.0;
+}
+
+static float4 embersSprite(float2 coord, float3 colour) { return murmurationSprite(coord, colour); }
+
 // ---- Scene: Spirograph. Looping curves that slowly redraw themselves. -----
 
 static float4 spirographPosition(float id, Uniforms u)
@@ -1751,7 +2042,7 @@ static float solidMap(float3 p, float which, float shape)
         }
         return d;
     }
-    if (which > 4.5)
+    if (which > 4.5 && which < 5.5)
     {
         // Cantor dust: a cube's eight corners kept, the rest thrown away,
         // and the same done to each corner. `shape` is how far the pieces have drifted apart.
@@ -1765,9 +2056,82 @@ static float solidMap(float3 p, float which, float shape)
         float3 q = abs(p) - float3(1.0);
         return (length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)) / size;
     }
+    if (which > 6.5 && which < 7.5)
+    {
+        // Reef: cubes that bud smaller cubes from every corner. `shape` is how far the buds have pushed out.
+        p = p - 5.2 * floor(p / 5.2 + 0.5);
+        float3 q = abs(p) - float3(0.8);
+        float d = length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0);
+        float size = 1.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            p = (abs(p) - float3(0.8 + 0.42 * shape)) * 2.1;
+            size *= 2.1;
+            q = abs(p) - float3(0.8);
+            d = min(d, (length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0)) / size);
+        }
+        return d;
+    }
+    if (which > 7.5 && which < 8.5)
+    {
+        // Cubes: one tumbling, breathing cube in every cell of space. `shape` is the time.
+        float3 cell = floor(p / 2.0 + 0.5);
+        float3 q = p - 2.0 * cell;
+        float h = hash21(cell.xy + cell.z * 7.3);
+        q.xy = rotate2(q.xy, shape * (0.3 + 0.5 * h) + h * 6.0);
+        q.yz = rotate2(q.yz, shape * (0.25 + 0.4 * fract(h * 7.0)));
+        float3 e = abs(q) - float3(0.36 + 0.12 * sin(shape * 0.9 + h * 30.0));
+        return (length(max(e, 0.0)) + min(max(e.x, max(e.y, e.z)), 0.0) - 0.03) * 0.8;
+    }
+    if (which > 8.5 && which < 9.5)
+    {
+        // Crystal: a throat lined with shards that point inward. `shape` is how far they reach.
+        float r = length(p.xy);
+        float sector = 6.28318530718 / 9.0;
+        float ring = floor(p.z / 0.9 + 0.5);
+        float a = atan2(p.y, p.x) + ring * 0.35;
+        float slot = floor(a / sector + 0.5);
+        a -= slot * sector;
+        float h = hash21(float2(wrap(slot, 9.0), ring));
+        float3 q = float3(r * cos(a) - 1.30, r * sin(a), p.z - ring * 0.9 + (h - 0.5) * 0.3);
+        q.xz = rotate2(q.xz, (h - 0.5) * 0.9);
+        float shard = (abs(q.x) * (0.30 / (0.6 + shape + 0.6 * h)) + abs(q.y) + abs(q.z) * 0.9 - 0.20) * 0.55;
+        return min(shard, 1.42 - r);
+    }
+    if (which > 9.5 && which < 10.5)
+    {
+        // Grove: ranks of tall slabs on a floor, rising and falling in waves. `shape` is the time.
+        float2 cell = floor(p.xz / 1.3 + 0.5);
+        float2 q = p.xz - 1.3 * cell;
+        float tall = 0.35 + 0.95 * (0.5 + 0.5 * sin(cell.x * 0.9 + cell.y * 0.7 - shape));
+        float3 e = abs(float3(q.x, p.y + 1.0 - tall, q.y)) - float3(0.30, tall, 0.09);
+        float slab = length(max(e, 0.0)) + min(max(e.x, max(e.y, e.z)), 0.0);
+        return min(slab, p.y + 1.0) * 0.9;
+    }
+    if (which > 10.5)
+    {
+        // Polymorph: a shoal of solids melting between diamond, ball and cube.
+        // `shape` runs from 0 (diamond) through 1 (ball) to 2 (cube).
+        float3 q = abs(p - 1.5 * floor(p / 1.5 + 0.5));
+        float power = shape < 1.0 ? mix(1.0, 2.0, shape) : mix(2.0, 9.0, (shape - 1.0) * (shape - 1.0));
+        float size = pow(pow(q.x, power) + pow(q.y, power) + pow(q.z, power), 1.0 / power);
+        return (size - 0.42) * 0.6;
+    }
     // Sierpinski pyramid: fold toward one corner, double, repeat. `shape`
     // turns the space a little between folds, which regrows it.
     float scale = 1.0;
+    if (which > 5.5)
+    {
+        // Hall: the same pyramids reaching in from all four walls of a corridor.
+        // `shape` is how far their tiers have risen.
+        p.z = p.z - 2.4 * floor(p.z / 2.4 + 0.5);
+        p.xy = abs(p.xy);
+        if (p.y > p.x)
+            p.xy = p.yx;
+        p = float3(p.y, p.z, 1.85 - p.x) / (0.72 + 0.14 * shape);
+        scale = 1.0 / (0.72 + 0.14 * shape);
+        shape = 0.0;
+    }
     for (int i = 0; i < 9; ++i)
     {
         p.xy = rotate2(p.xy, shape);
@@ -1969,6 +2333,267 @@ static float4 sceneDust(float2 uv, Uniforms u)
     float3 eye = float3(1.8 + 0.3 * sin(u.flow * 0.10), 1.8 + 0.3 * cos(u.flow * 0.08), along);
     float3 target = eye + float3(0.35 * sin(u.flow * 0.05), 0.30 * sin(u.flow * 0.07 + 1.0), 1.0);
     return solidRender(uv, u, 5.0, apart, eye, target, 12.0, 0.95);
+}
+
+// ---- More solids, each a flight or a slow turn through one of the shapes above.
+
+static float4 sceneHall(float2 uv, Uniforms u)
+{
+    float rise = 0.5 + 0.5 * sin(u.flow * 0.20 + u.morph) + 0.5 * (u.chaos - 0.5) + 0.25 * u.bass * u.react;
+    float along = u.flow * 0.30;
+    float3 eye = float3(0.18 * sin(u.flow * 0.11), 0.18 * cos(u.flow * 0.09), along);
+    float3 target = eye + float3(0.20 * sin(u.flow * 0.06), 0.16 * sin(u.flow * 0.08), 1.0);
+    return solidRender(uv, u, 6.0, rise, eye, target, 10.0, 0.9);
+}
+
+static float4 sceneReef(float2 uv, Uniforms u)
+{
+    // The buds push out and sink back.
+    float out_ = 0.5 + 0.5 * sin(u.flow * 0.16 + u.morph) + 0.4 * (u.chaos - 0.5) + 0.20 * u.bass * u.react;
+    float along = u.flow * 0.40;
+    float3 eye = float3(2.6 + 0.4 * sin(u.flow * 0.10), 2.6 + 0.4 * cos(u.flow * 0.08), along);
+    float3 target = eye + float3(0.35 * sin(u.flow * 0.05), 0.30 * sin(u.flow * 0.07 + 1.0), 1.0);
+    return solidRender(uv, u, 7.0, out_, eye, target, 14.0, 0.95);
+}
+
+static float4 sceneCubes(float2 uv, Uniforms u)
+{
+    float along = u.flow * 0.45;
+    float3 eye = float3(1.0 + 0.3 * sin(u.flow * 0.10), 1.0 + 0.3 * cos(u.flow * 0.08), along);
+    float3 target = eye + float3(0.35 * sin(u.flow * 0.05 + u.morph), 0.30 * sin(u.flow * 0.07), 1.0);
+    return solidRender(uv, u, 8.0, u.flow * (0.6 + 0.8 * u.chaos), eye, target, 12.0, 0.95);
+}
+
+static float4 sceneCrystal(float2 uv, Uniforms u)
+{
+    float reach = 0.25 + 0.7 * u.chaos + 0.30 * u.bass * u.react + 0.15 * sin(u.flow * 0.2 + u.morph);
+    float along = u.flow * 0.35;
+    float3 eye = float3(0.12 * sin(u.flow * 0.11), 0.12 * cos(u.flow * 0.09), along);
+    float3 target = eye + float3(0.20 * sin(u.flow * 0.06), 0.16 * sin(u.flow * 0.08), 1.0);
+    return solidRender(uv, u, 9.0, reach, eye, target, 8.0, 0.85);
+}
+
+static float4 sceneGrove(float2 uv, Uniforms u)
+{
+    float along = u.flow * 0.30;
+    float3 eye = float3(0.65 + 0.20 * sin(u.flow * 0.07), 0.05 + 0.35 * (0.5 + 0.5 * sin(u.flow * 0.05)), along);
+    float3 target = eye + float3(0.30 * sin(u.flow * 0.045 + u.morph), -0.10, 1.0);
+    return solidRender(uv, u, 10.0, u.flow * (0.5 + 0.8 * u.chaos) + 2.0 * u.bass * u.react, eye, target, 13.0, 1.0);
+}
+
+static float4 scenePolymorph(float2 uv, Uniforms u)
+{
+    // Diamond to ball to cube and back; the bass pushes it on.
+    float form = 1.0 + sin(u.flow * 0.22 + u.morph * 1.57) + 0.35 * u.bass * u.react + 0.6 * (u.chaos - 0.5);
+    float along = u.flow * 0.35;
+    float3 eye = float3(0.75 + 0.2 * sin(u.flow * 0.10), 0.75 + 0.2 * cos(u.flow * 0.08), along);
+    float3 target = eye + float3(0.35 * sin(u.flow * 0.05), 0.30 * sin(u.flow * 0.07), 1.0);
+    return solidRender(uv, u, 11.0, clamp(form, 0.0, 2.0), eye, target, 11.0, 0.95);
+}
+
+// ---- Scene: Snowflake. A twisting tunnel whose cross-section is a Koch snowflake.
+
+// The distance from `p` to the outline of a Koch snowflake about one unit across.
+static float snowflakeOutline(float2 p)
+{
+    float2 n = float2(0.5, -0.8660254);
+    p.x = abs(p.x);
+    p.y -= 0.2886751;
+    float d = dot(p - float2(0.5, 0.0), n);
+    p -= n * max(0.0, d) * 2.0;
+
+    n = float2(0.8660254, -0.5);
+    float scale = 1.0;
+    p.x += 0.5;
+    for (int i = 0; i < 4; ++i)
+    {
+        p *= 3.0;
+        scale *= 3.0;
+        p.x -= 1.5;
+        p.x = abs(p.x);
+        p.x -= 0.5;
+        p -= n * min(0.0, dot(p, n)) * 2.0;
+    }
+    return length(p - float2(clamp(p.x, -1.0, 1.0), 0.0)) / scale;
+}
+
+static float4 sceneSnowflake(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+
+    float spacing = 0.40;
+    float travel = u.flow * 0.26;
+    float passed = floor(travel / spacing);
+    float into = travel - passed * spacing;
+
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.2 * exp(-length(p) * 3.0);
+    for (int i = 0; i < 14; ++i)
+    {
+        float number = passed + float(i) + 1.0;
+        float depth = (float(i) + 1.0) * spacing - into;
+        float turn = number * (0.10 + 0.08 * sin(u.flow * 0.06 + u.morph)) + u.flow * 0.03;
+        float2 at = rotate2(p, turn) * depth * (1.25 - 0.5 * u.chaos);
+        float edge = snowflakeOutline(at * 0.62);
+
+        float fine = 0.004 * depth;
+        float line = exp(-edge / (fine * 1.6));
+        float halo = exp(-edge * 14.0 / depth) * 0.16;
+        float fog = exp(-depth * 0.40) * smoothstep(0.02, 0.22, depth);
+        float pulse = exp(-abs(depth - (1.0 - u.kick) * 5.0) * 1.5) * u.kick * u.react;
+        float3 tint = ramp(u, 0.40 + 0.50 * fract(number * 0.13 + u.morph * 0.25));
+        colour += tint * (line * (0.9 + 0.6 * u.mid * u.react) + halo * (0.6 + 1.2 * u.bass * u.react)) * fog;
+        colour += u.palette[4].rgb * line * fog * (0.25 * u.high * u.react + 1.5 * pulse);
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- Scenes: Pipeworks and Pipe Dream. One unbroken pipe that fills the plane.
+
+// How far along a Hilbert curve the cell `c` lies, on a grid `n` cells across.
+static float hilbertIndex(float2 c, float n)
+{
+    float d = 0.0;
+    float s = n * 0.5;
+    for (int i = 0; i < 6; ++i)
+    {
+        if (s < 1.0)
+            break;
+        float rx = wrap(floor(c.x / s), 2.0);
+        float ry = wrap(floor(c.y / s), 2.0);
+        d += s * s * (rx < 0.5 ? ry : 3.0 - ry);
+        if (ry < 0.5)
+        {
+            if (rx > 0.5)
+                c = float2(n - 1.0, n - 1.0) - c;
+            c = c.yx;
+        }
+        s *= 0.5;
+    }
+    return d;
+}
+
+// growing: 0 the whole pipe with light running along it, 1 a pipe that grows until it fills and starts over.
+static float4 pipeScene(float2 uv, Uniforms u, float growing)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float n = u.chaos < 0.34 ? 8.0 : u.chaos < 0.67 ? 16.0 : 32.0;
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    p = rotate2(p, 0.06 * sin(u.flow * 0.05)) * (1.05 + 0.10 * sin(u.flow * 0.04)) + float2(0.5, 0.5);
+    p += float2(u.flow * 0.006, 0.0);
+
+    // The curve fills one square; the squares repeat side by side.
+    float2 tile = floor(p);
+    float2 inTile = (p - tile) * n;
+    float2 cell = floor(inTile);
+    float2 f = inTile - cell - 0.5;
+    float here = hilbertIndex(cell, n);
+    float total = n * n;
+
+    float period = growing > 0.5 ? fract(u.flow * 0.012 + hash21(tile) * 0.0) : 2.0;
+    float grown = growing > 0.5 ? smoothstep(0.0, 0.85, period) * total : total + 1.0;
+
+    // The pipe runs from this cell's middle to whichever neighbours come next to it on the curve.
+    float nearest = 10.0;
+    float alongPipe = here;
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 step_ = i == 0 ? float2(1.0, 0.0) : i == 1 ? float2(-1.0, 0.0) : i == 2 ? float2(0.0, 1.0) : float2(0.0, -1.0);
+        float2 other = cell + step_;
+        if (other.x < 0.0 || other.y < 0.0 || other.x > n - 0.5 || other.y > n - 0.5)
+            continue;
+        float there = hilbertIndex(other, n);
+        if (abs(there - here) > 1.5 || max(there, here) > grown)
+            continue;
+        float t = clamp(dot(f, step_), 0.0, 0.5);
+        float d = length(f - step_ * t);
+        if (d < nearest)
+        {
+            nearest = d;
+            alongPipe = here + (there - here) * t;
+        }
+    }
+    if (here > grown)
+        nearest = 10.0;
+
+    float width = 0.22;
+    float joint = here <= grown ? length(f) / (width * 1.35) : 10.0; // a ball at every turn
+    float body = nearest / width;
+    float round_ = sqrt(max(0.0, 1.0 - min(body, joint) * min(body, joint)));
+    float shown = step(min(body, joint), 1.0);
+
+    // Colour runs along the pipe; light chases down it, faster on kicks.
+    float progress = alongPipe / total;
+    float3 tint = wheel(u, progress * 3.0 + hash21(tile) + u.morph * 0.25);
+    float chase = pow(0.5 + 0.5 * sin(progress * 60.0 - u.flow * 2.2), 6.0);
+    float3 colour = u.palette[0].rgb + u.palette[1].rgb * 0.08;
+    float3 pipe = tint * (0.18 + 0.70 * round_) * (0.75 + 0.5 * u.bass * u.react);
+    pipe += u.palette[4].rgb * round_ * round_ * round_ * (0.25 + 0.4 * u.high * u.react);
+    pipe += u.palette[4].rgb * chase * round_ * (0.5 + 1.2 * u.kick * u.react);
+    // The growing end glows.
+    pipe += u.palette[4].rgb * growing * exp(-abs(here - grown) * 0.6) * 1.2;
+    colour = mix(colour, pipe, shown);
+    return float4(colour, 1.0);
+}
+
+static float4 scenePipeworks(float2 uv, Uniforms u) { return pipeScene(uv, u, 0.0); }
+static float4 scenePipedream(float2 uv, Uniforms u) { return pipeScene(uv, u, 1.0); }
+
+// ---- Scene: Arcade. Trees that fork again and again, knitting a vault. ----
+
+// The distance from `p` to a tree that forks seven times, rooted at the origin, one unit of trunk.
+static float arcadeTree(float2 p, float spread)
+{
+    float d = length(p - float2(0.0, clamp(p.y, 0.0, 1.0)));
+    float scale = 1.0;
+    for (int i = 0; i < 7; ++i)
+    {
+        p.y -= 1.0;
+        p.x = abs(p.x);
+        p = rotate2(p, spread) * 1.38;
+        scale *= 1.38;
+        d = min(d, length(p - float2(0.0, clamp(p.y, 0.0, 1.0))) / scale);
+    }
+    return d;
+}
+
+static float4 sceneArcade(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = float2((uv.x - 0.5) * aspect, 0.5 - uv.y);
+    screen.y += 0.18;
+
+    float3 colour = mix(u.palette[0].rgb, u.palette[1].rgb * 0.5, smoothstep(-0.3, 0.6, screen.y));
+    float spacing = 0.50;
+    float travel = u.flow * 0.20;
+    float passed = floor(travel / spacing);
+    float into = travel - passed * spacing;
+    float end = length(screen - float2(0.0, 0.10));
+    colour += u.palette[3].rgb * exp(-end * 4.0) * (0.35 + 0.5 * u.bass * u.react);
+
+    for (int i = 11; i >= 0; --i)
+    {
+        float number = passed + float(i) + 1.0;
+        float depth = (float(i) + 1.0) * spacing - into;
+        if (depth < 0.03)
+            continue;
+        float2 at = screen * depth * 1.5;
+        // A tree each side of the path, leaning in; their crowns meet overhead.
+        float2 q = float2(abs(at.x) - 0.78, at.y + 0.55);
+        q = rotate2(q, -0.16);
+        float spread = 0.42 + 0.14 * sin(number * 1.3 + u.flow * 0.2) + 0.25 * (u.chaos - 0.5) + 0.06 * u.bass * u.react;
+        float d = arcadeTree(q / 0.40, spread) * 0.40;
+
+        float thick = 0.010 + 0.004 * depth;
+        float wood = 1.0 - smoothstep(thick, thick + 0.004 * depth, d);
+        float glow = exp(-d * 70.0 / depth) * 0.6;
+        float fog = exp(-depth * 0.40) * smoothstep(0.40, 1.0, depth);
+        float pulse = exp(-abs(depth - (1.0 - u.kick) * 5.0) * 1.6) * u.kick * u.react;
+        float3 tint = ramp(u, 0.35 + 0.45 * fract(number * 0.17 + u.morph * 0.25));
+        colour = mix(colour, mix(u.palette[0].rgb, tint * (0.8 + 0.5 * u.mid * u.react) + u.palette[4].rgb * (0.2 + 1.4 * pulse), fog), wood * fog);
+        colour += tint * glow * fog * (0.10 + 0.25 * u.high * u.react + 0.6 * pulse);
+    }
+    return float4(colour, 1.0);
 }
 
 // ---- Scene: Gates. A flight through one Sierpinski carpet after another. --
@@ -2262,7 +2887,8 @@ static float4 stripedCell(float2 p)
     return float4(g, p - g);
 }
 
-// kind: 0 Bullseye, 1 Whirlpool, 2 Scales, 3 Serpent, 4 Romanesco.
+// kind: 0 Bullseye, 1 Whirlpool, 2 Scales, 3 Serpent, 4 Romanesco, 5 Horns,
+// 6 Tidal, 7 Shapeshifter, 8 Budding, 9 Living, 10 Toadstool, 11 Anemone.
 static float4 stripedWorld(float2 uv, Uniforms u, float kind)
 {
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
@@ -2280,10 +2906,45 @@ static float4 stripedWorld(float2 uv, Uniforms u, float kind)
     float3 colour = float3(0.0);
     float lift = 0.0; // how far the form stands out of the wall here, 0 to 1
 
-    if (kind < 0.5 || (kind > 0.5 && kind < 1.5) || kind > 3.5)
+    if (kind > 8.5 && kind < 9.5)
     {
-        // Round forms in a honeycomb. Romanesco winds the honeycomb into spirals.
-        if (kind > 3.5)
+        // Living: bullseyes that drift across the wall, press together, merge and part.
+        float2 cell = floor(p);
+        float2 f = fract(p);
+        float blend = 0.0;
+        for (int j = -1; j <= 1; ++j)
+        {
+            for (int i = -1; i <= 1; ++i)
+            {
+                float2 o = float2(float(i), float(j));
+                float2 name = float2(wrap(cell.x + o.x, around), cell.y + o.y);
+                float h = hash21(name);
+                float2 site = o + 0.5 + 0.38 * float2(sin(u.flow * (0.20 + 0.25 * h) + h * 40.0), cos(u.flow * (0.17 + 0.22 * h) + h * 23.0));
+                float d = length(site - f);
+                blend += exp(-d * 7.0);
+            }
+        }
+        // A smooth "distance to the nearest centre": where two are close their rings join.
+        float away = -log(blend) / 7.0 / 0.62;
+        lift = clamp(1.0 - away * away, 0.0, 1.0);
+        colour = stripedBands(u, away * 3.2 - u.flow * 0.40 - u.kick * u.react * 0.6 + 0.3 * u.bass * u.react, soft * 2.4);
+    }
+    else if (kind > 10.5)
+    {
+        // Anemone: slender tentacles, side by side, with waves running from root to tip.
+        float lanes = around * 3.0;
+        float lx = angle * lanes / 6.28318530718;
+        float sway = 0.32 * sin(p.y * 2.2 - u.flow * 1.6 + floor(lx) * 1.7) * (0.6 + 0.8 * u.bass * u.react);
+        float lane = lx + sway;
+        float across = fract(lane) - 0.5;
+        float name = wrap(floor(lane), lanes);
+        lift = sqrt(max(0.0, 1.0 - across * across * 5.5));
+        colour = stripedBands(u, p.y * 1.6 + hash11(name) * 3.0 - u.flow * 0.5 - u.kick * u.react * 0.5, soft * 3.0) * step(abs(across), 0.43);
+    }
+    else if (kind < 0.5 || (kind > 0.5 && kind < 1.5) || kind > 3.5)
+    {
+        // Round forms in a honeycomb. Romanesco and Horns wind the honeycomb into spirals.
+        if (kind > 3.5 && kind < 5.5)
             p.x += p.y * 0.5773503 + u.flow * 0.02 * unit;
         float4 cell = stripedCell(p);
         float2 g = cell.xy;
@@ -2307,10 +2968,79 @@ static float4 stripedWorld(float2 uv, Uniforms u, float kind)
             float way = wrap(floor(cell.w / 0.8660254 + 0.5), 2.0) < 0.5 ? 1.0 : -1.0;
             bands = atan2(g.y, g.x) / 6.28318530718 * 2.0 * way + away * 1.8 - u.flow * 0.30 * way - u.kick * u.react * 0.4;
         }
-        else
+        else if (kind < 4.5)
         {
             // Romanesco: cones whose bands wind up to their tips.
             bands = away * 2.6 + atan2(g.y, g.x) / 6.28318530718 - u.flow * 0.35;
+        }
+        else if (kind < 5.5)
+        {
+            // Horns: each form curls over to a tip at one side, its bands crowding toward it.
+            float2 tip = 0.26 * float2(cos(mark * 6.28 + u.flow * 0.2), sin(mark * 6.28 + u.flow * 0.2));
+            float toTip = length(g - tip * (1.0 - away)) / 0.5774;
+            bands = sqrt(toTip) * 4.2 + atan2(g.y - tip.y, g.x - tip.x) / 6.28318530718 - u.flow * 0.40 - u.kick * u.react * 0.5;
+            lift = clamp(1.0 - away * away, 0.0, 1.0) * (0.55 + 0.45 * (1.0 - toTip));
+        }
+        else if (kind < 6.5)
+        {
+            // Tidal: waves run down the tunnel; where one passes, the domes rise into peaks.
+            float tide = 0.5 + 0.5 * sin(cell.w * 1.1 - u.flow * 1.3 + 0.8 * sin(cell.z * 6.28318530718 / around));
+            tide = tide * tide * (0.6 + 0.6 * u.bass * u.react);
+            bands = pow(away, 1.0 - 0.55 * tide) * (2.2 + 3.0 * tide) - u.flow * 0.5 - u.kick * u.react * 0.6;
+            lift = clamp(pow(max(1.0 - away, 0.0), 1.0 + 2.0 * tide) * (1.0 + 0.6 * tide), 0.0, 1.2);
+        }
+        else if (kind < 7.5)
+        {
+            // Shapeshifter: every form melts between a soft dome and a sharp-pointed star.
+            float sharp = 0.5 + 0.5 * sin(u.flow * 0.35 + mark * 6.28 + u.morph * 1.57);
+            float points = 5.0 + floor(mark * 3.0);
+            float star = away * (1.0 + 0.42 * sharp * cos(atan2(g.y, g.x) * points + u.flow * 0.3));
+            bands = star * 2.8 - u.flow * 0.40 - u.kick * u.react * 0.6;
+            lift = clamp(1.0 - star * star, 0.0, 1.0);
+        }
+        else if (kind < 8.5)
+        {
+            // Budding: a great dome crowned with smaller domes that circle it slowly.
+            float best = away;
+            float small = 0.0;
+            for (int i = 0; i < 5; ++i)
+            {
+                float a = float(i) * 1.2566371 + u.flow * 0.25 * (mark > 0.5 ? 1.0 : -1.0);
+                float d = length(g - 0.30 * float2(cos(a), sin(a))) / 0.15;
+                if (d < 1.0)
+                {
+                    best = d;
+                    small = 1.0;
+                }
+            }
+            bands = best * (small > 0.5 ? 1.6 : 2.6) - u.flow * 0.45 - u.kick * u.react * 0.5;
+            lift = clamp(1.0 - away * away, 0.0, 1.0) * 0.75 + small * (1.0 - best * best) * 0.45;
+        }
+        else
+        {
+            // Toadstool: a ringed cap that opens and closes, over a striped stalk.
+            float open = 0.62 + 0.30 * sin(u.flow * 0.6 + mark * 6.28) * (0.6 + 0.6 * u.bass * u.react);
+            float2 capAt = float2(g.x, (g.y - 0.12) / 0.75);
+            float cap = length(capAt) / (0.5774 * open);
+            float stalk = max(abs(g.x) / 0.11, (-g.y - 0.02) / 0.52);
+            if (cap < 1.0 && g.y > 0.12 - 0.10)
+            {
+                bands = cap * 2.4 - u.flow * 0.40 - u.kick * u.react * 0.5;
+                lift = clamp(1.0 - cap * cap, 0.0, 1.0);
+                away = cap * 0.9;
+            }
+            else if (stalk < 1.0 && g.y < 0.12)
+            {
+                bands = g.y * 9.0 + u.flow * 0.3;
+                lift = sqrt(max(0.0, 1.0 - (g.x / 0.11) * (g.x / 0.11))) * 0.8;
+                away = 0.5;
+            }
+            else
+            {
+                bands = 0.40; // black
+                lift = 0.0;
+                away = 0.5;
+            }
         }
         colour = stripedBands(u, bands, soft * 2.2);
         // The seams between forms are black.
@@ -2384,6 +3114,13 @@ static float4 sceneWhirlpool(float2 uv, Uniforms u) { return stripedWorld(uv, u,
 static float4 sceneScales(float2 uv, Uniforms u)    { return stripedWorld(uv, u, 2.0); }
 static float4 sceneSerpent(float2 uv, Uniforms u)   { return stripedWorld(uv, u, 3.0); }
 static float4 sceneRomanesco(float2 uv, Uniforms u) { return stripedWorld(uv, u, 4.0); }
+static float4 sceneHorns(float2 uv, Uniforms u) { return stripedWorld(uv, u, 5.0); }
+static float4 sceneTidal(float2 uv, Uniforms u) { return stripedWorld(uv, u, 6.0); }
+static float4 sceneShapeshifter(float2 uv, Uniforms u) { return stripedWorld(uv, u, 7.0); }
+static float4 sceneBudding(float2 uv, Uniforms u) { return stripedWorld(uv, u, 8.0); }
+static float4 sceneLiving(float2 uv, Uniforms u) { return stripedWorld(uv, u, 9.0); }
+static float4 sceneToadstool(float2 uv, Uniforms u) { return stripedWorld(uv, u, 10.0); }
+static float4 sceneAnemone(float2 uv, Uniforms u) { return stripedWorld(uv, u, 11.0); }
 
 // ---- Light. ----------------------------------------------------------------
 
@@ -2676,6 +3413,269 @@ static float4 scenePrism(float2 uv, Uniforms u)
         colour += u.palette[4].rgb * line * fog * (0.25 * u.high * u.react + 1.6 * pulse);
     }
     return float4(colour, 1.0);
+}
+
+// ---- Scene: Glyphs. Falling code: columns of flickering characters. --------
+
+static float glyphsLayer(float2 p, Uniforms u, float columns, float seed, float speed)
+{
+    float2 grid = p * float2(columns, columns * 0.62);
+    float2 cell = floor(grid);
+    float2 f = fract(grid);
+    float h = hash21(float2(cell.x, seed));
+
+    // Each column has a head that falls, and a tail fading behind it.
+    float tail = 9.0 + 16.0 * h;
+    float fall = u.time * speed * (0.5 + 1.0 * h) * (1.0 + 0.5 * u.bass * u.react) + h * 60.0;
+    float behind = wrap(fall - cell.y, tail + 14.0); // rows behind the head; y grows downward
+    float lit = behind < tail ? (1.0 - behind / tail) : 0.0;
+    lit = lit * lit;
+    float head = behind < 1.0 ? 1.0 : 0.0;
+
+    // A made-up character: a 4 by 6 pattern of dots that changes now and then.
+    float change = floor(u.time * (1.5 + 6.0 * hash21(cell + seed)) + h * 10.0);
+    float2 dot_ = floor(f * float2(5.0, 7.0));
+    float2 inDot = fract(f * float2(5.0, 7.0)) - 0.5;
+    float on = step(0.52, hash21(cell * 7.0 + dot_ * 13.0 + change * 3.7 + seed));
+    on *= step(0.5, dot_.x) * step(0.5, dot_.y); // a gap between characters
+    float mark = on * (1.0 - smoothstep(0.30, 0.45, length(inDot)));
+    return mark * (lit + head * 1.5);
+}
+
+static float4 sceneGlyphs(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = float2((uv.x - 0.5) * aspect, uv.y);
+    float density = 0.6 + 1.0 * u.chaos;
+
+    // Three sheets of rain, the further ones finer and dimmer.
+    float far = glyphsLayer(p + float2(0.37, 0.0), u, 70.0 * density, 3.0, 9.0);
+    float middle = glyphsLayer(p + float2(0.11, 0.0), u, 42.0 * density, 2.0, 12.0);
+    float near = glyphsLayer(p, u, 24.0 * density, 1.0, 16.0);
+
+    float3 body = mix(u.palette[2].rgb, u.palette[3].rgb, 0.6);
+    float3 colour = u.palette[0].rgb;
+    colour += body * far * 0.22;
+    colour += body * middle * 0.50;
+    colour += mix(body, u.palette[4].rgb, clamp(near - 0.9, 0.0, 1.0)) * near * (0.85 + 0.5 * u.mid * u.react);
+    // A kick sweeps a brighter band down the rain.
+    colour *= 1.0 + 1.3 * u.kick * u.react * exp(-abs(uv.y - (1.0 - u.kick)) * 6.0);
+    colour += u.palette[4].rgb * near * 0.3 * u.high * u.react;
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Mystify. Gliding polygons whose corners bounce off the walls. --
+
+// A corner's place at time `t`: it travels in straight lines and bounces.
+static float2 mystifyCorner(float t, float seed, float aspect)
+{
+    float2 speed = float2(0.11 + 0.10 * hash11(seed * 1.7), 0.09 + 0.11 * hash11(seed * 2.9 + 1.0));
+    float2 phase = float2(hash11(seed * 4.3 + 2.0), hash11(seed * 5.1 + 3.0)) * 2.0;
+    float2 q = abs(fract((t * speed + phase) * 0.5) * 2.0 - 1.0); // 0 to 1 and back
+    return (q - 0.5) * float2(aspect, 1.0) * 0.94;
+}
+
+static float4 sceneMystify(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    float t = u.flow * 1.6;
+    float corners = 4.0;
+    float spacing = 0.10 + 0.25 * u.chaos;
+
+    float3 colour = u.palette[0].rgb;
+    for (int shape = 0; shape < 2; ++shape)
+    {
+        float3 tint = wheel(u, float(shape) * 0.5 + u.flow * 0.02 + u.morph * 0.25);
+        for (int echo = 0; echo < 8; ++echo)
+        {
+            float when = t - float(echo) * spacing;
+            float nearest = 10.0;
+            for (int i = 0; i < 4; ++i)
+            {
+                float2 a = mystifyCorner(when, float(shape) * 10.0 + float(i), aspect);
+                float2 b = mystifyCorner(when, float(shape) * 10.0 + wrap(float(i) + 1.0, corners), aspect);
+                float2 ab = b - a;
+                float along = clamp(dot(p - a, ab) / max(dot(ab, ab), 0.000001), 0.0, 1.0);
+                nearest = min(nearest, length(p - a - ab * along));
+            }
+            float fade = 1.0 - float(echo) / 8.0;
+            float line = exp(-nearest * u.resolution.y * 0.35);
+            float halo = exp(-nearest * 40.0) * 0.12;
+            colour += tint * (line + halo * (0.5 + 1.5 * u.bass * u.react)) * fade * fade * (echo == 0 ? 1.0 + 1.2 * u.kick * u.react : 0.75);
+        }
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Bubbles. Iridescent soap bubbles wobbling upward. -------------
+
+static float3 bubblesLayer(float2 p, Uniforms u, float scale, float seed, float rise)
+{
+    float2 grid = p * scale + float2(seed * 3.7, u.flow * rise + seed);
+    float2 cell = floor(grid);
+    float2 f = fract(grid) - 0.5;
+    float h = hash21(cell + seed * 17.0);
+    if (h < 0.35)
+        return float3(0.0);
+
+    float radius = 0.16 + 0.24 * hash21(cell + 5.0 + seed);
+    float2 centre = 0.20 * float2(sin(u.flow * (0.3 + 0.4 * h) + h * 30.0), cos(u.flow * 0.25 + h * 17.0));
+    float2 d = f - centre;
+    // A bubble is not quite round: it wobbles, more on the bass.
+    float wobble = 1.0 + (0.04 + 0.07 * u.bass * u.react) * sin(atan2(d.y, d.x) * 3.0 + u.flow * 2.0 + h * 20.0);
+    float away = length(d) / (radius * wobble);
+    if (away > 1.06)
+        return float3(0.0);
+
+    // The film: colours that depend on its thickness, which varies over the bubble and with time.
+    float film = away * away * 1.4 + 0.25 * sin(d.x * 9.0 + u.flow * 0.7 + h * 9.0) + 0.2 * d.y * 4.0;
+    float3 sheen = wheel(u, film + h + u.morph * 0.25);
+    float rim = smoothstep(0.55, 1.0, away) * (1.0 - smoothstep(1.0, 1.05, away));
+    float glint = exp(-dot(d - float2(-0.35, -0.35) * radius, d - float2(-0.35, -0.35) * radius) / (radius * radius * 0.02));
+    float3 colour = sheen * (0.10 + 0.95 * rim) * (0.8 + 0.7 * u.kick * u.react);
+    colour += u.palette[4].rgb * (glint * 0.9 + rim * 0.25 * u.high * u.react);
+    return colour * (1.0 - smoothstep(1.0, 1.05, away));
+}
+
+static float4 sceneBubbles(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    float crowd = 0.7 + 1.0 * u.chaos;
+    float3 colour = mix(u.palette[0].rgb, u.palette[1].rgb * 0.5, uv.y);
+    colour += bubblesLayer(p, u, 7.0 * crowd, 3.0, 0.10) * 0.35;
+    colour += bubblesLayer(p, u, 4.2 * crowd, 2.0, 0.16) * 0.65;
+    colour += bubblesLayer(p, u, 2.4 * crowd, 1.0, 0.24);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Aquarium. Schools of bright fish in blue water. ---------------
+
+static float3 aquariumLayer(float2 p, Uniforms u, float scale, float seed, float way, float dim)
+{
+    float2 grid = p * scale * float2(1.0, 2.2);
+    grid.x += way * (u.flow * 0.45 + seed * 5.0) + 0.5 * floor(grid.y) * 0.37;
+    float2 cell = floor(grid);
+    float2 f = fract(grid) - 0.5;
+    float h = hash21(cell + seed * 23.0);
+
+    // Fish swim in schools: whole patches of the water are full or empty.
+    float school = valueNoise(cell * float2(0.22, 0.35) + seed * 9.0 + float2(u.flow * 0.02 * way, 0.0));
+    if (school < 0.50 || h < 0.25)
+        return float3(0.0);
+
+    float2 q = float2(f.x * way, f.y / 2.2 * 2.2) + float2(0.0, 0.10 * sin(u.flow * 1.3 + h * 30.0));
+    q.y += 0.05 * sin(q.x * 9.0 - u.flow * 5.0 - h * 20.0) * (0.5 - q.x); // the tail end swishes
+    float body = length(q * float2(1.0, 2.6) - float2(0.05, 0.0)) / 0.26;
+    float tail = max(abs(q.y) * 2.2 - (-q.x - 0.18) * 1.3, max(-q.x - 0.40, q.x + 0.18));
+    float fish = min(body - 1.0, tail * 3.0);
+    float shape = 1.0 - smoothstep(-0.05, 0.04, fish);
+
+    float3 tint = ramp(u, 0.45 + 0.5 * hash21(float2(floor(cell.y * 0.5), seed)));
+    float stripes = 0.75 + 0.25 * sin(q.x * 40.0);
+    float3 colour = tint * stripes * (0.55 + 0.6 * (0.5 - q.y * 3.0)) * (0.8 + 0.6 * u.mid * u.react + 0.6 * u.kick * u.react);
+    float2 eyeAt = q - float2(0.20, 0.02);
+    colour = mix(colour, u.palette[0].rgb, 1.0 - smoothstep(0.012, 0.022, length(eyeAt)));
+    return colour * shape * dim;
+}
+
+static float4 sceneAquarium(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+
+    // The water: lighter above, with shafts of light slanting down through it.
+    float3 colour = mix(u.palette[1].rgb * 0.85 + u.palette[2].rgb * 0.15, u.palette[0].rgb, smoothstep(0.0, 1.0, uv.y));
+    float shafts = fbm(float2(p.x * 3.0 + uv.y * 1.2 + u.flow * 0.04, u.flow * 0.05));
+    colour += u.palette[2].rgb * pow(shafts, 3.0) * (1.0 - uv.y) * (0.9 + 1.0 * u.bass * u.react);
+
+    float crowd = 0.8 + 0.9 * u.chaos;
+    float3 far = aquariumLayer(p, u, 9.0 * crowd, 3.0, -1.0, 0.35);
+    float3 middle = aquariumLayer(p + float2(0.0, 0.07), u, 6.0 * crowd, 2.0, 1.0, 0.65);
+    float3 near = aquariumLayer(p + float2(0.0, 0.13), u, 3.6 * crowd, 1.0, -1.0, 1.0);
+    colour = mix(colour, far, step(0.001, dot(far, float3(1.0))) * 0.8);
+    colour = mix(colour, middle, step(0.001, dot(middle, float3(1.0))));
+    colour = mix(colour, near, step(0.001, dot(near, float3(1.0))));
+
+    // Motes in the water, glinting on the highs.
+    float2 mote = fract(p * 9.0 + float2(u.flow * 0.03, -u.flow * 0.05)) - 0.5;
+    colour += u.palette[4].rgb * step(0.93, hash21(floor(p * 9.0 + float2(u.flow * 0.03, -u.flow * 0.05)))) * exp(-dot(mote, mote) * 300.0) * (0.25 + 0.8 * u.high * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Lotus. Great flowers of light that open, ring by ring. --------
+
+static float4 sceneLotus(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    float petals = floor(6.0 + 10.0 * u.chaos + 0.5);
+
+    float spacing = 0.45;
+    float travel = u.flow * 0.22;
+    float passed = floor(travel / spacing);
+    float into = travel - passed * spacing;
+
+    float3 colour = u.palette[0].rgb + u.palette[3].rgb * 0.25 * exp(-length(p) * 5.0) * (0.6 + u.bass * u.react);
+    for (int i = 0; i < 12; ++i)
+    {
+        float number = passed + float(i) + 1.0;
+        float depth = (float(i) + 1.0) * spacing - into;
+        // Each ring of petals is turned half a petal from the one before, and opens as it nears.
+        float2 at = rotate2(p, number * 3.14159265 / petals + u.flow * 0.02 * (wrap(number, 2.0) < 0.5 ? 1.0 : -1.0)) * depth;
+        float r = length(at);
+        float angle = atan2(at.y, at.x);
+        float open = smoothstep(5.5, 1.0, depth) * (0.85 + 0.25 * u.bass * u.react);
+        float petal = pow(abs(cos(angle * petals * 0.5)), 0.7 + 1.6 * (1.0 - open));
+        float outline = 0.30 + 0.34 * open * petal;
+        float edge = abs(r - outline);
+
+        float fine = 0.005 * depth;
+        float line = exp(-edge / (fine * 1.5));
+        float inside = smoothstep(outline, outline - 0.10, r) * smoothstep(0.24, 0.30, r);
+        float fog = exp(-depth * 0.38) * smoothstep(0.03, 0.3, depth);
+        float pulse = exp(-abs(depth - (1.0 - u.kick) * 5.0) * 1.5) * u.kick * u.react;
+        float3 tint = ramp(u, 0.42 + 0.50 * fract(number * 0.15 + u.morph * 0.25));
+        colour += tint * inside * petal * 0.16 * fog * (0.7 + 0.8 * u.mid * u.react);
+        colour += mix(tint, u.palette[4].rgb, 0.4) * line * fog * (0.9 + 1.5 * pulse + 0.3 * u.high * u.react);
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Kaleido. A tunnel whose walls are a slowly morphing fractal. --
+
+static float4 sceneKaleido(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = (uv - 0.5) * float2(aspect, 1.0);
+    float r = length(screen) + 0.00001;
+    float angle = atan2(screen.y, screen.x);
+
+    float around = floor(3.0 + 5.0 * u.chaos + 0.5);
+    float unit = around / 6.28318530718;
+    float2 p = float2(angle * unit, -log(r) * unit + u.flow * 0.15);
+
+    // Mirror the wall into tiles, then fold each tile into itself over and
+    // over. The fold's constant drifts, so the pattern never stops changing.
+    float2 q = abs(fract(p * 0.5) * 2.0 - 1.0);
+    float2 c = float2(0.62 + 0.14 * sin(u.flow * 0.07 + u.morph * 0.8), 0.52 + 0.14 * cos(u.flow * 0.09)) + 0.03 * u.bass * u.react;
+    float glow = 0.0;
+    float trap = 10.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        q = abs(q) / max(dot(q, q), 0.02) - c;
+        glow += exp(-abs(q.x) * 6.0) + exp(-abs(q.y) * 6.0);
+        trap = min(trap, length(q));
+    }
+
+    float3 colour = wheel(u, trap * 0.9 + u.flow * 0.02 + u.morph * 0.25) * (0.20 + 0.80 * smoothstep(0.0, 1.2, trap));
+    colour *= 0.55 + 0.25 * glow * (0.5 + 0.6 * u.mid * u.react);
+    colour += u.palette[4].rgb * pow(glow * 0.12, 3.0) * (0.4 + 0.6 * u.high * u.react + 0.9 * u.kick * u.react);
+
+    colour *= smoothstep(0.01, 0.16, r);
+    colour += mix(u.palette[3].rgb, u.palette[4].rgb, 0.5) * exp(-r * 16.0) * (0.15 + 0.8 * u.bass * u.react);
+    return float4(mix(u.palette[0].rgb, colour, 0.94), 1.0);
 }
 
 // ---- Frame: symmetry and trails. --------------------------------------
@@ -2998,6 +3998,121 @@ fragment float4 fs_scene_dust(VertexOut in [[stage_in]], constant Uniforms& u [[
     return sceneDust(in.uv, u);
 }
 
+fragment float4 fs_scene_horns(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneHorns(in.uv, u);
+}
+
+fragment float4 fs_scene_tidal(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneTidal(in.uv, u);
+}
+
+fragment float4 fs_scene_shapeshifter(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneShapeshifter(in.uv, u);
+}
+
+fragment float4 fs_scene_budding(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneBudding(in.uv, u);
+}
+
+fragment float4 fs_scene_living(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneLiving(in.uv, u);
+}
+
+fragment float4 fs_scene_toadstool(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneToadstool(in.uv, u);
+}
+
+fragment float4 fs_scene_anemone(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneAnemone(in.uv, u);
+}
+
+fragment float4 fs_scene_hall(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneHall(in.uv, u);
+}
+
+fragment float4 fs_scene_reef(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneReef(in.uv, u);
+}
+
+fragment float4 fs_scene_cubes(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneCubes(in.uv, u);
+}
+
+fragment float4 fs_scene_crystal(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneCrystal(in.uv, u);
+}
+
+fragment float4 fs_scene_grove(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneGrove(in.uv, u);
+}
+
+fragment float4 fs_scene_polymorph(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return scenePolymorph(in.uv, u);
+}
+
+fragment float4 fs_scene_snowflake(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneSnowflake(in.uv, u);
+}
+
+fragment float4 fs_scene_pipeworks(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return scenePipeworks(in.uv, u);
+}
+
+fragment float4 fs_scene_pipedream(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return scenePipedream(in.uv, u);
+}
+
+fragment float4 fs_scene_arcade(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneArcade(in.uv, u);
+}
+
+fragment float4 fs_scene_glyphs(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneGlyphs(in.uv, u);
+}
+
+fragment float4 fs_scene_mystify(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMystify(in.uv, u);
+}
+
+fragment float4 fs_scene_bubbles(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneBubbles(in.uv, u);
+}
+
+fragment float4 fs_scene_aquarium(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneAquarium(in.uv, u);
+}
+
+fragment float4 fs_scene_lotus(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneLotus(in.uv, u);
+}
+
+fragment float4 fs_scene_kaleido(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneKaleido(in.uv, u);
+}
+
 fragment float4 fs_scene_spectra(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
                                  texture2d<float> data [[texture(0)]], sampler s [[sampler(0)]])
 {
@@ -3054,6 +4169,111 @@ vertex PointOut vs_scene_galaxy(uint vid [[vertex_id]], constant Uniforms& u [[b
 fragment float4 fs_scene_galaxy(PointOut in [[stage_in]], float2 coord [[point_coord]])
 {
     return galaxySprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_rings(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = ringsPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = ringsColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_rings(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return ringsSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_ribbons(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = ribbonsPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = ribbonsColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_ribbons(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return ribbonsSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_helix(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = helixPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = helixColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_helix(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return helixSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_blooms(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = bloomsPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = bloomsColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_blooms(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return bloomsSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_jellyfish(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = jellyfishPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = jellyfishColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_jellyfish(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return jellyfishSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_fireworks(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = fireworksPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = fireworksColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_fireworks(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return fireworksSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_embers(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = embersPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = embersColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_embers(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return embersSprite(coord, in.colour);
 }
 
 vertex PointOut vs_scene_spirograph(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])

@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
 
 #import "../Source/Render/Renderer.h"
 #include "../Source/Render/Scenes.h"
@@ -34,7 +35,14 @@ int main()
             return 1;
         }
 
-        printf("ok    the shaders compile and every pass builds\n");
+        const CFTimeInterval began = CACurrentMediaTime();
+        if (! [renderer buildEveryScene:&error])
+        {
+            printf("FAIL  %s\n", error != nil ? error.UTF8String : "a scene did not build");
+            return 1;
+        }
+        printf("ok    the shaders compile and every pass builds (all %d scenes in %.1f s)\n",
+               fotosynth::numScenes, CACurrentMediaTime() - began);
         for (const auto& scene : fotosynth::scenes)
             printf("ok    scene %s\n", scene.name);
         return 0;
