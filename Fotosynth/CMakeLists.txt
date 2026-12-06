@@ -60,7 +60,7 @@ if(APPLE)
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(Fotosynth PRIVATE
         "-framework Metal" "-framework MetalKit" "-framework QuartzCore" "-framework AppKit"
-        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo" "-framework AppKit")
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 endif()
 
 target_compile_definitions(Fotosynth PUBLIC

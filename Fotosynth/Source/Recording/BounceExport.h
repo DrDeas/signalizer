@@ -47,7 +47,7 @@ namespace fotosynth
         /// that has heard it. The picture needs a moment to answer a sound
         /// (the analysis, then the rise of the flash); this puts the two
         /// back in line. Measured by Tests/SyncCheck.mm.
-        static constexpr double defaultAudioDelaySeconds = 0.025;
+        static constexpr double defaultAudioDelaySeconds = 0.016;
 
         BounceExport();
         ~BounceExport();
