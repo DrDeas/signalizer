@@ -222,6 +222,22 @@ namespace fotosynth
         };
         header.addAndMakeVisible(previousButton);
         header.addAndMakeVisible(nextButton);
+
+        // A star: marks the preset now loaded as a favourite, or unmarks it.
+        juce::Path star;
+        star.addStar({ 0.0f, 0.0f }, 5, 4.2f, 10.0f);
+        favouriteButton.setShape(star, false, true, false);
+        favouriteButton.setBorderSize(juce::BorderSize<int>(5));
+        favouriteButton.setTooltip("Marks this preset as a favorite. Favorites have a group of their own at the top of the preset menu.");
+        favouriteButton.onClick = [this]
+        {
+            const auto name = presets.currentName();
+            if (name.isEmpty())
+                return;
+            presets.setFavourite(name, ! presets.isFavourite(name));
+            rebuildPresetMenu();
+        };
+        header.addAndMakeVisible(favouriteButton);
         saveButton.setTooltip("Saves the current look as a preset of your own.");
         deleteButton.setTooltip("Deletes this preset. Only your own presets can be deleted.");
 
@@ -373,18 +389,37 @@ namespace fotosynth
             root->addSubMenu(heading, group);
         };
 
+        // Favourites appear in their own group as well as in their usual place,
+        // so an item in that group carries the id of its usual entry.
+        const auto favourites = presets.favouriteNames();
+
         addGroup("Yours", presets.userNames());
         const auto builtIn = presets.factoryNames();
         for (int group = 0; group < numSceneGroups; ++group)
         {
+            // Within a group, presets of the same scene sit together.
             juce::StringArray names;
-            for (const auto& name : builtIn)
-            {
-                const int scene = presets.factoryScene(name);
-                if (juce::isPositiveAndBelow(scene, numScenes) && (int) scenes[scene].group == group)
-                    names.add(name);
-            }
+            for (int scene = 0; scene < numScenes; ++scene)
+                if ((int) scenes[scene].group == group)
+                    for (const auto& name : builtIn)
+                        if (presets.factoryScene(name) == scene)
+                            names.add(name);
             addGroup(sceneGroupNames[group], names);
+        }
+
+        if (! favourites.isEmpty())
+        {
+            juce::PopupMenu group;
+            for (const auto& name : favourites)
+                if (const int index = menuNames.indexOf(name); index >= 0)
+                    group.addItem(index + 1, name);
+            // First in the menu: rebuild the root with it at the top.
+            juce::PopupMenu rebuilt;
+            rebuilt.addSubMenu("Favorites", group);
+            rebuilt.addSeparator();
+            for (juce::PopupMenu::MenuItemIterator item(*root); item.next();)
+                rebuilt.addItem(item.getItem());
+            *root = rebuilt;
         }
 
         shownText.clear();
@@ -406,6 +441,18 @@ namespace fotosynth
         }
         deleteButton.setEnabled(presets.isUserPreset(name));
         backButton.setEnabled(presets.canGoBack());
+        showFavourite();
+    }
+
+    /// The star is filled while the preset now loaded is a favourite.
+    void FotosynthEditor::ControlsStrip::showFavourite()
+    {
+        const auto name = presets.currentName();
+        const bool marked = presets.isFavourite(name);
+        const auto fill = marked ? colours::notice : colours::panel;
+        favouriteButton.setColours(fill, marked ? colours::notice.brighter(0.2f) : colours::surfaceLit, colours::accent);
+        favouriteButton.setOutline(marked ? colours::notice : colours::textDim, 1.3f);
+        favouriteButton.setEnabled(name.isNotEmpty());
     }
 
     void FotosynthEditor::ControlsStrip::beginNaming()
@@ -532,6 +579,8 @@ namespace fotosynth
         nameEditor.setBounds(nameArea);
         row.removeFromLeft(4);
         nextButton.setBounds(row.removeFromLeft(26));
+        row.removeFromLeft(4);
+        favouriteButton.setBounds(row.removeFromLeft(26));
         row.removeFromLeft(10);
         saveButton.setBounds(row.removeFromLeft(52));
         row.removeFromLeft(4);

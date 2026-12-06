@@ -107,6 +107,8 @@ namespace fotosynth
             juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
             juce::TextButton randomizeButton { "Randomize" }, backButton { "Back" }, outputButton { "Output" };
             juce::TextButton previousButton { "<" }, nextButton { ">" };
+            juce::ShapeButton favouriteButton { "Favourite", colours::textDim, colours::text, colours::accent };
+            void showFavourite();
             juce::TextButton recordButton { "Record" }, showButton { "Show" };
             juce::String lastRecordingMessage;
             juce::StringArray menuNames;

@@ -27,6 +27,12 @@ namespace fotosynth
         juce::StringArray userNames() const;
         bool isUserPreset(const juce::String& name) const;
 
+        /// Favourites: presets the user has marked, built-in or their own.
+        /// Kept in a small file beside the user's presets, so every session shares them.
+        bool isFavourite(const juce::String& name) const;
+        void setFavourite(const juce::String& name, bool shouldBeFavourite);
+        juce::StringArray favouriteNames() const;
+
         /// Sets the look parameters from the named preset. False if it does not exist or cannot be read.
         bool load(const juce::String& name);
 
@@ -65,6 +71,9 @@ namespace fotosynth
         static juce::File directory();
 
     private:
+        void loadFavourites() const;
+        mutable juce::StringArray favourites;
+        mutable bool favouritesLoaded = false;
         using Values = std::map<juce::String, float>;
 
         Values captureValues() const;

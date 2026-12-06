@@ -179,6 +179,46 @@ namespace fotosynth
         return factory != nullptr ? factory->scene : -1;
     }
 
+    void PresetManager::loadFavourites() const
+    {
+        if (favouritesLoaded)
+            return;
+        favouritesLoaded = true;
+        favourites.clear();
+        favourites.addLines(directory().getChildFile("Favourites.txt").loadFileAsString());
+        favourites.removeEmptyStrings();
+    }
+
+    bool PresetManager::isFavourite(const juce::String& name) const
+    {
+        loadFavourites();
+        return name.isNotEmpty() && favourites.contains(name);
+    }
+
+    void PresetManager::setFavourite(const juce::String& name, bool shouldBeFavourite)
+    {
+        loadFavourites();
+        if (name.isEmpty() || shouldBeFavourite == favourites.contains(name))
+            return;
+        if (shouldBeFavourite)
+            favourites.add(name);
+        else
+            favourites.removeString(name);
+        directory().createDirectory();
+        directory().getChildFile("Favourites.txt").replaceWithText(favourites.joinIntoString("\n"));
+    }
+
+    juce::StringArray PresetManager::favouriteNames() const
+    {
+        // Only those that still exist, in the order they were marked.
+        loadFavourites();
+        juce::StringArray names;
+        for (const auto& name : favourites)
+            if (findFactory(name) != nullptr || isUserPreset(name))
+                names.add(name);
+        return names;
+    }
+
     juce::StringArray PresetManager::userNames() const
     {
         juce::StringArray names;

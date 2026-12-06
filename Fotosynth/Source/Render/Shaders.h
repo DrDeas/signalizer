@@ -2707,11 +2707,18 @@ static float4 sceneGallery(float2 uv, Uniforms u)
     float2 turned = float2(w.x + w.y * copies * ratio / 6.28318530718, w.y - w.x * copies * ratio / 6.28318530718 * 0.0);
     w = turned;
 
+    // Every copy is the same picture, so only the place within one copy
+    // matters. Taking whole copies off first keeps the numbers small: left
+    // in, the zoom would run them down to nothing after a few minutes.
+    float copiesIn = floor(w.x / ratio);
+    w.x -= copiesIn * ratio;
+
     // Back from the logarithm, then into the one ring every copy shares.
     float2 q = exp(w.x) * float2(cos(w.y), sin(w.y));
     float size = max(abs(q.x), abs(q.y));
     float level = floor(log(max(size, 0.0000001)) / ratio);
     q /= exp(level * ratio);
+    level = wrap(level + copiesIn, 64.0);
 
     float3 colour = galleryPicture(q, u, level);
     colour *= 0.80 + 0.20 * smoothstep(0.0, 0.5, length(p));
@@ -3426,7 +3433,8 @@ static float glyphsLayer(float2 p, Uniforms u, float columns, float seed, float 
 
     // Each column has a head that falls, and a tail fading behind it.
     float tail = 9.0 + 16.0 * h;
-    float fall = u.time * speed * (0.5 + 1.0 * h) * (1.0 + 0.5 * u.bass * u.react) + h * 60.0;
+    // The rain keeps a steady pace by the clock; the music's own clock adds a little to it.
+    float fall = (u.time * 0.80 + u.flow * 0.22) * speed * (0.5 + 1.0 * h) + h * 60.0;
     float behind = wrap(fall - cell.y, tail + 14.0); // rows behind the head; y grows downward
     float lit = behind < tail ? (1.0 - behind / tail) : 0.0;
     lit = lit * lit;
@@ -3555,13 +3563,13 @@ static float4 sceneBubbles(float2 uv, Uniforms u)
 static float3 aquariumLayer(float2 p, Uniforms u, float scale, float seed, float way, float dim)
 {
     float2 grid = p * scale * float2(1.0, 2.2);
-    grid.x += way * (u.flow * 0.45 + seed * 5.0) + 0.5 * floor(grid.y) * 0.37;
+    grid.x += -way * (u.flow * 0.45 + seed * 5.0) + 0.5 * floor(grid.y) * 0.37; // each fish swims the way it faces
     float2 cell = floor(grid);
     float2 f = fract(grid) - 0.5;
     float h = hash21(cell + seed * 23.0);
 
     // Fish swim in schools: whole patches of the water are full or empty.
-    float school = valueNoise(cell * float2(0.22, 0.35) + seed * 9.0 + float2(u.flow * 0.02 * way, 0.0));
+    float school = valueNoise(cell * float2(0.22, 0.35) + seed * 9.0);
     if (school < 0.50 || h < 0.25)
         return float3(0.0);
 
