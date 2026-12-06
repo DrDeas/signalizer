@@ -117,6 +117,18 @@
     if (_textureCache == nullptr)
         return fail(@"could not set up video capture");
 
+    // A take that runs out of disk leaves a file no player can open, so
+    // refuse to start one with less than about a minute's room at this size.
+    NSNumber* freeBytes = nil;
+    NSURL* folder = url.URLByDeletingLastPathComponent;
+    if ([folder getResourceValue:&freeBytes forKey:NSURLVolumeAvailableCapacityForImportantUsageKey error:nil] && freeBytes != nil)
+    {
+        const double needed = std::max(1.0e9, 60.0 * fotosynth::videoBitRate((double) width, (double) height, framesPerSecond, quality) / 8.0);
+        if (freeBytes.doubleValue < needed)
+            return fail([NSString stringWithFormat:@"the disk is nearly full (%.1f GB free). Free some space and try again",
+                         freeBytes.doubleValue / 1.0e9]);
+    }
+
     [[NSFileManager defaultManager] removeItemAtURL:url error:nil];
 
     NSError* writerError = nil;
