@@ -123,8 +123,8 @@ namespace fotosynth
 
             FotosynthProcessor& owner;
 
-            juce::Label frameLabel, sizeLabel, rateLabel, qualityLabel, estimateLabel;
-            juce::ComboBox frameBox, sizeBox, rateBox;
+            juce::Label frameLabel, sizeLabel, rateLabel, qualityLabel, estimateLabel, changeLabel, changeModeLabel, changeNote;
+            juce::ComboBox frameBox, sizeBox, rateBox, changeBox, changeModeBox;
             std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> frameAttachment;
             juce::TextEditor customAspectEditor;
             juce::Slider qualitySlider;
@@ -148,7 +148,7 @@ namespace fotosynth
         static constexpr int statusHeight = 24;
         static constexpr int analysisHeight = 84;
         static constexpr int controlsHeight = 92;
-        static constexpr int settingsHeight = 58;
+        static constexpr int settingsHeight = 108;
 
         FotosynthProcessor& fotosynth;
 

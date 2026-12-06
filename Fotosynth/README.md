@@ -41,6 +41,11 @@ the longer side), frame rate (60 or 30) and quality, and shows the resulting
 bit rate and size on disk. A take keeps
 running with the plugin window closed.
 
+Auto-change moves to a new look every 4, 8, 16 or 32 bars: the next preset,
+a shuffled preset, or a randomized look. It changes on the downbeat while the
+host plays and keeps time by the clock otherwise. A change of scene or
+symmetry dissolves over a little under a second instead of cutting.
+
 Frame sets the picture's shape whatever window it is shown in: Window (fills
 it), 16:9, 9:16, 4:3, 1:1, 4:5, 2.39:1, or Custom with any width:height.
 

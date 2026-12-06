@@ -493,6 +493,27 @@ namespace fotosynth
         addAndMakeVisible(flashGuardButton);
         flashGuardAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(parameters, ParamID::flashGuard, flashGuardButton);
 
+        // Auto-change: a new look every so many bars.
+        styleLabel(changeLabel, "Auto-change");
+        styleLabel(changeModeLabel, "Change to");
+        styleLabel(changeNote, "On the downbeat while the host plays; by the clock otherwise.");
+        changeNote.setColour(juce::Label::textColourId, textColour.withAlpha(0.55f));
+
+        changeBox.addItem("Off", 1);
+        for (int i = 1; i < FotosynthProcessor::numAutoChangeChoices; ++i)
+            changeBox.addItem("Every " + juce::String(FotosynthProcessor::autoChangeBars[i]) + " bars", i + 1);
+        changeBox.setSelectedId(juce::jlimit(0, FotosynthProcessor::numAutoChangeChoices - 1, owner.autoChangeEvery.load()) + 1,
+                                juce::dontSendNotification);
+        changeBox.setTooltip("Moves to a new look by itself, in time with the music.");
+        changeBox.onChange = [this] { owner.autoChangeEvery.store(changeBox.getSelectedId() - 1); };
+        addAndMakeVisible(changeBox);
+
+        changeModeBox.addItemList({ "Next preset", "A shuffled preset", "A randomized look" }, 1);
+        changeModeBox.setSelectedId(juce::jlimit(0, 2, owner.autoChangeMode.load()) + 1, juce::dontSendNotification);
+        changeModeBox.setTooltip("Shuffled plays every preset once before any repeats.");
+        changeModeBox.onChange = [this] { owner.autoChangeMode.store(changeModeBox.getSelectedId() - 1); };
+        addAndMakeVisible(changeModeBox);
+
         showCustomAspect();
         showEstimate();
     }
@@ -573,32 +594,39 @@ namespace fotosynth
         auto area = getLocalBounds().reduced(10, 8);
         constexpr int gap = 12;
 
-        const auto column = [&area](int width, juce::Label& label, juce::Component& control)
+        const auto column = [](juce::Rectangle<int>& row, int width, juce::Label& label, juce::Component& control)
         {
-            auto c = area.removeFromLeft(width);
-            area.removeFromLeft(gap);
+            auto c = row.removeFromLeft(width);
+            row.removeFromLeft(gap);
             label.setBounds(c.removeFromTop(16));
             control.setBounds(c.removeFromBottom(22));
-            return c;
         };
 
-        column(100, frameLabel, frameBox);
+        // First row: the frame and the recording.
+        auto top = area.removeFromTop(42);
+        area.removeFromTop(8);
+        column(top, 100, frameLabel, frameBox);
         if (customAspectEditor.isVisible())
         {
-            customAspectEditor.setBounds(area.removeFromLeft(64).removeFromBottom(22));
-            area.removeFromLeft(gap);
+            customAspectEditor.setBounds(top.removeFromLeft(64).removeFromBottom(22));
+            top.removeFromLeft(gap);
         }
-        column(100, sizeLabel, sizeBox);
-        column(84, rateLabel, rateBox);
-
-        flashGuardButton.setBounds(area.removeFromRight(112).removeFromBottom(22));
-        area.removeFromRight(gap);
+        column(top, 100, sizeLabel, sizeBox);
+        column(top, 84, rateLabel, rateBox);
 
         // Quality takes what is left: the slider under its label, the estimate beside the label.
-        auto top = area.removeFromTop(16);
-        qualityLabel.setBounds(top.removeFromLeft(104));
-        estimateLabel.setBounds(top);
-        qualitySlider.setBounds(area.removeFromBottom(22));
+        auto heading = top.removeFromTop(16);
+        qualityLabel.setBounds(heading.removeFromLeft(104));
+        estimateLabel.setBounds(heading);
+        qualitySlider.setBounds(top.removeFromBottom(22));
+
+        // Second row: auto-change, and the flash guard at the far right.
+        auto bottom = area.removeFromTop(42);
+        column(bottom, 130, changeLabel, changeBox);
+        column(bottom, 160, changeModeLabel, changeModeBox);
+        flashGuardButton.setBounds(bottom.removeFromRight(112).removeFromBottom(22));
+        bottom.removeFromRight(gap);
+        changeNote.setBounds(bottom.removeFromBottom(22));
     }
 
     FotosynthEditor::ResizeGrip::ResizeGrip(FotosynthEditor& e) : editor(e)

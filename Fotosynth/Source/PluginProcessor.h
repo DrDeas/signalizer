@@ -38,16 +38,18 @@ namespace fotosynth
         std::atomic<float> beatPhase { 0.0f };   ///< 0..1 through the current beat
         std::atomic<float> barPhase { 0.0f };    ///< 0..1 through the current bar
         std::atomic<int> beatsPerBar { 4 };
+        std::atomic<std::int64_t> barIndex { 0 }; ///< the number of the current bar, while the host reports one
         std::atomic<double> sampleRate { 0.0 };
         std::atomic<int> blockSize { 0 };
         std::atomic<std::uint32_t> blocks { 0 }; ///< counts processed blocks
     };
 
-    class FotosynthProcessor final : public juce::AudioProcessor
+    class FotosynthProcessor final : public juce::AudioProcessor,
+                                     private juce::Timer
     {
     public:
         FotosynthProcessor();
-        ~FotosynthProcessor() override = default;
+        ~FotosynthProcessor() override;
 
         void prepareToPlay(double sampleRate, int samplesPerBlock) override;
         void releaseResources() override {}
@@ -79,7 +81,7 @@ namespace fotosynth
 
         /// Editor size, kept here so it survives closing the window and is
         /// saved with the session.
-        std::atomic<int> editorWidth { 1040 }, editorHeight { 656 };
+        std::atomic<int> editorWidth { 1040 }, editorHeight { 706 };
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 
@@ -95,6 +97,14 @@ namespace fotosynth
 
         std::atomic<bool> showSettings { false };
 
+        /// Auto-change: a new look every so many bars. `autoChangeEvery` is an
+        /// index into autoChangeBars (0 is off); `autoChangeMode` is 0 for the
+        /// presets in order, 1 for the presets shuffled, 2 for Randomize.
+        static constexpr int autoChangeBars[] = { 0, 4, 8, 16, 32 };
+        static constexpr int numAutoChangeChoices = 5;
+        std::atomic<int> autoChangeEvery { 0 };
+        std::atomic<int> autoChangeMode { 1 };
+
         /// Everything the picture needs for one frame. Message thread.
         FrameInputs currentFrameInputs();
 
@@ -107,6 +117,14 @@ namespace fotosynth
 
     private:
         void readHostTimeline();
+        void timerCallback() override;
+        void autoChangeNow();
+
+        // Auto-change, on the message thread.
+        std::int64_t lastChangeSlot = 0;
+        bool haveChangeSlot = false;
+        double freeRunSeconds = 0.0;
+        double lastTimerTime = 0.0;
 
         Analyzer analyzer;
         AudioTap audioTap; ///< carries audio to the recorder

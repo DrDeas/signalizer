@@ -24,6 +24,68 @@ namespace fotosynth
         };
         for (size_t i = 0; i < std::size(ids); ++i)
             lookValues[i] = parameters.getRawParameterValue(ids[i]);
+
+        // Drives auto-change. It belongs here, not in the editor, so that it
+        // keeps going with the plugin window closed.
+        startTimerHz(20);
+    }
+
+    FotosynthProcessor::~FotosynthProcessor()
+    {
+        stopTimer();
+    }
+
+    void FotosynthProcessor::autoChangeNow()
+    {
+        switch (autoChangeMode.load())
+        {
+            case 0:  presets.loadNext(); break;
+            case 2:  presets.randomize(); break;
+            default: presets.loadShuffled(); break;
+        }
+    }
+
+    void FotosynthProcessor::timerCallback()
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const double dt = lastTimerTime > 0.0 ? juce::jlimit(0.0, 1.0, now - lastTimerTime) : 0.0;
+        lastTimerTime = now;
+
+        const int bars = autoChangeBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())];
+        if (bars == 0)
+        {
+            haveChangeSlot = false;
+            freeRunSeconds = 0.0;
+            return;
+        }
+
+        const auto relaxed = std::memory_order_relaxed;
+        if (snapshot.hasTimeline.load(relaxed))
+        {
+            // With the host playing, change on the downbeat that starts each
+            // group of bars, counted from the start of the song.
+            const std::int64_t bar = snapshot.barIndex.load(relaxed);
+            const std::int64_t slot = bar >= 0 ? bar / bars : -((-bar + bars - 1) / bars);
+            if (haveChangeSlot && slot != lastChangeSlot)
+                autoChangeNow();
+            lastChangeSlot = slot;
+            haveChangeSlot = true;
+            freeRunSeconds = 0.0;
+        }
+        else
+        {
+            // With no bar position to go by, keep time by the clock: a bar
+            // is four beats at the host's tempo, or at 120 if that is unknown.
+            const float bpm = snapshot.bpm.load(relaxed);
+            const double barSeconds = 240.0 / (bpm >= 30.0f ? (double) bpm : 120.0);
+            freeRunSeconds += dt;
+            if (freeRunSeconds >= barSeconds * bars)
+            {
+                freeRunSeconds = 0.0;
+                autoChangeNow();
+            }
+            haveChangeSlot = false;
+        }
     }
 
     FrameInputs FotosynthProcessor::currentFrameInputs()
@@ -212,6 +274,7 @@ namespace fotosynth
                     snapshot.barPhase.store((float) inBar, relaxed);
                     snapshot.beatPhase.store((float) inBeat, relaxed);
                     snapshot.beatsPerBar.store(numerator, relaxed);
+                    snapshot.barIndex.store((std::int64_t) std::llround(barStart / barLength), relaxed);
                     timeline = true;
                 }
             }
@@ -238,6 +301,8 @@ namespace fotosynth
         state.setProperty("recordRate", recordRate.load(), nullptr);
         state.setProperty("recordQuality", recordQuality.load(), nullptr);
         state.setProperty("showSettings", showSettings.load(), nullptr);
+        state.setProperty("autoChangeEvery", autoChangeEvery.load(), nullptr);
+        state.setProperty("autoChangeMode", autoChangeMode.load(), nullptr);
         if (auto xml = state.createXml())
             copyXmlToBinary(*xml, destData);
     }
@@ -250,7 +315,7 @@ namespace fotosynth
             if (state.isValid() && state.hasType(parameters.state.getType()))
             {
                 editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1040)));
-                editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 656)));
+                editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 706)));
                 showAnalysis.store((bool) state.getProperty("showAnalysis", false));
                 showControls.store((bool) state.getProperty("showControls", true));
                 parameters.replaceState(state);
@@ -259,6 +324,8 @@ namespace fotosynth
                 recordRate.store(juce::jlimit(0, numRecordFrameRates - 1, (int) state.getProperty("recordRate", 0)));
                 recordQuality.store(juce::jlimit(0.0f, 1.0f, (float) state.getProperty("recordQuality", defaultRecordQuality)));
                 showSettings.store((bool) state.getProperty("showSettings", false));
+                autoChangeEvery.store(juce::jlimit(0, numAutoChangeChoices - 1, (int) state.getProperty("autoChangeEvery", 0)));
+                autoChangeMode.store(juce::jlimit(0, 2, (int) state.getProperty("autoChangeMode", 1)));
                 customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, (float) state.getProperty("customAspect", 1.5)));
             }
         }

@@ -36,7 +36,7 @@ namespace
         float flow;
         float bass, mid, high, kick;
         float react, chaos, trails, heat;
-        float brightness, symmetry, vignette, level;
+        float brightness, symmetry, vignette, transition;
         float palette[5][4];
         float blurStep[2];
         float morph;
@@ -106,6 +106,10 @@ namespace
 
     float _palette[5][4];
     bool _havePalette;
+
+    int _lastScene, _lastSymmetry;
+    bool _haveLook;
+    float _transition;
 
     Uniforms _outputUniforms;
     fotosynth::RenderStats _stats;
@@ -199,6 +203,7 @@ namespace
     _audioData = [device newTextureWithDescriptor:dataDescriptor];
 
     _statsWindowStart = CACurrentMediaTime();
+    _transition = 1.0f;
     return self;
 }
 
@@ -380,7 +385,17 @@ namespace
     uniforms.brightness = clamp01(inputs.brightness);
     uniforms.symmetry = (float) std::min(12, std::max(0, inputs.symmetry));
     uniforms.vignette = clamp01(inputs.vignette);
-    uniforms.level = _smoothedLevel;
+
+    // A change of scene or symmetry starts a dissolve of a little under a second.
+    const int sceneNow = std::min(std::max(inputs.scene, 0), fotosynth::numScenes - 1);
+    const int symmetryNow = std::min(12, std::max(0, inputs.symmetry));
+    if (_haveLook && _historyValid && (sceneNow != _lastScene || symmetryNow != _lastSymmetry))
+        _transition = 0.0f;
+    _lastScene = sceneNow;
+    _lastSymmetry = symmetryNow;
+    _haveLook = true;
+    _transition = std::min(1.0f, _transition + dt / 0.85f);
+    uniforms.transition = _historyValid ? _transition : 1.0f;
     uniforms.morph = _morph;
     uniforms.accent = _accentPulse;
     std::copy(&_palette[0][0], &_palette[0][0] + 20, &uniforms.palette[0][0]);

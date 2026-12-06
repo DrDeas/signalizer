@@ -37,7 +37,7 @@ struct Uniforms
     float brightness;
     float symmetry;     // 0 off, 1 mirror, 2 quad, 3 and up kaleidoscope segments
     float vignette;
-    float level;
+    float transition;   // 1 normally; runs from 0 to 1 while the picture dissolves into a new look
     float4 palette[5];  // background, shadow, mid, accent, glow (linear RGB)
     float2 blurStep;    // blur passes: one texel along the blur direction
     float morph;        // rises by one, smoothly, on each accent
@@ -860,9 +860,13 @@ static float4 framePass(float2 uv, Uniforms u, texture2d<float> scene, sampler s
     // The previous picture, drawn back very slightly larger so trails
     // drift outwards instead of sitting still, then faded.
     float2 from = (uv - 0.5) * (1.0 - 0.006 * u.chaos) + 0.5;
-    float3 before = previous.sample(s2, from).rgb * u.trails;
+    float3 held = previous.sample(s2, from).rgb;
+    float3 picture = max(current, held * u.trails);
 
-    return float4(max(current, before), 1.0);
+    // When the scene or its symmetry changes, the picture that was on
+    // screen is kept, drifting, and the new one comes up through it.
+    float arrived = smoothstep(0.0, 1.0, u.transition);
+    return float4(mix(held, picture, 0.04 + 0.96 * arrived * arrived), 1.0);
 }
 
 // ---- Bloom: keep the bright parts, blur them. ---------------------------

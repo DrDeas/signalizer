@@ -201,6 +201,40 @@ namespace fotosynth
         current = "Randomized";
     }
 
+    juce::StringArray PresetManager::allNames() const
+    {
+        auto names = factoryNames();
+        names.addArray(userNames());
+        return names;
+    }
+
+    void PresetManager::loadNext()
+    {
+        const auto names = allNames();
+        if (names.isEmpty())
+            return;
+        const int index = names.indexOf(current);
+        load(names[(index + 1) % names.size()]);
+    }
+
+    void PresetManager::loadShuffled()
+    {
+        // Refill the bag when it runs out, leaving out the look now showing
+        // so the same one never plays twice running.
+        shuffleBag.removeString(current);
+        if (shuffleBag.isEmpty())
+        {
+            shuffleBag = allNames();
+            shuffleBag.removeString(current);
+        }
+        if (shuffleBag.isEmpty())
+            return;
+        const int pick = random.nextInt(shuffleBag.size());
+        const auto name = shuffleBag[pick];
+        shuffleBag.remove(pick);
+        load(name);
+    }
+
     void PresetManager::goBack()
     {
         if (previousValues.empty())

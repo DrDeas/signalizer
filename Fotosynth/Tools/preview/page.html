@@ -93,7 +93,7 @@ function run(name, dst, texA, texB, U) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, dst ? dst.fbo : null); gl.viewport(0, 0, dst ? dst.w : W, dst ? dst.h : H);
   const f = (n, v) => gl.uniform1f(gl.getUniformLocation(p, 'u.' + n), v);
   gl.uniform2f(gl.getUniformLocation(p, 'u.resolution'), W, H);
-  for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','level','morph','accent']) f(n, U[n]);
+  for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','transition','morph','accent']) f(n, U[n]);
   pal.forEach((c, i) => gl.uniform4fv(gl.getUniformLocation(p, `u.palette[${i}]`), c));
   gl.uniform2f(gl.getUniformLocation(p, 'u.blurStep'), U.stepX || 0, U.stepY || 0);
   if (texA) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, texA.tex); gl.uniform1i(gl.getUniformLocation(p, 'texA'), 0); }
@@ -116,7 +116,7 @@ for (let i = 0; i < FRAMES; ++i) {
   kick *= Math.exp(-7 * dt); accent *= Math.exp(-1.5 * dt); morph += (morphTarget - morph) * (1 - Math.exp(-2.5 * dt));
   flow += dt * (0.6 + (2.2 * mid + 1.5 * kick) * P.react);
   const tau = 0.03 + 2.5 * P.trails * P.trails;
-  const U = { time: t, flow, bass, mid, high, kick, morph, accent, level: 0.5, react: P.react, chaos: P.chaos, heat: P.heat,
+  const U = { time: t, flow, bass, mid, high, kick, morph, accent, transition: num('transition', 1), react: P.react, chaos: P.chaos, heat: P.heat,
               brightness: P.brightness, symmetry: P.symmetry, vignette: P.vignette,
               trails: P.trails <= 0.001 ? 0 : Math.exp(-dt / tau) };
   if (SCENE.data) updateAudioData(t, kick, bass, mid, high, dt);
@@ -127,7 +127,7 @@ for (let i = 0; i < FRAMES; ++i) {
     gl.clearColor(pal[0][0], pal[0][1], pal[0][2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
     const f = (n, v) => gl.uniform1f(gl.getUniformLocation(p, 'u.' + n), v);
     gl.uniform2f(gl.getUniformLocation(p, 'u.resolution'), W, H);
-    for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','level','morph','accent']) f(n, U[n]);
+    for (const n of ['time','flow','bass','mid','high','kick','react','chaos','trails','heat','brightness','symmetry','vignette','transition','morph','accent']) f(n, U[n]);
     pal.forEach((c, i) => gl.uniform4fv(gl.getUniformLocation(p, `u.palette[${i}]`), c));
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.drawArrays(gl.POINTS, 0, Math.round(num('points', SCENE.points)));

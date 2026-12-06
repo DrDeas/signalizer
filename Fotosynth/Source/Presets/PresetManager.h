@@ -38,6 +38,15 @@ namespace fotosynth
         /// brightness stays near the middle and long trails are uncommon.
         void randomize();
 
+        /// Every preset, built-in first, then the user's.
+        juce::StringArray allNames() const;
+
+        /// Loads the preset after the current one, wrapping round.
+        void loadNext();
+
+        /// Loads a preset at random, playing each once before any repeats.
+        void loadShuffled();
+
         /// Returns to the look before the last load or randomize. Calling it
         /// again swaps back, so it also works as an A/B switch.
         bool canGoBack() const { return ! previousValues.empty(); }
@@ -68,5 +77,6 @@ namespace fotosynth
         Values previousValues;
         juce::String previousName;
         juce::Random random;
+        juce::StringArray shuffleBag;
     };
 }
