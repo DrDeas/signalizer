@@ -852,15 +852,28 @@ static float2 foldSymmetry(float2 uv, float symmetry, float aspect)
     return p / float2(aspect, 1.0) + 0.5;
 }
 
+// A scene can, at some pixel, divide by zero or take the root of a negative
+// number. Such a value must not get into the kept picture: nothing fades
+// it, and it spreads to its neighbours every frame.
+static float usable(float v)
+{
+    return (v >= 0.0 && v < 256.0) ? v : 0.0;
+}
+
+static float3 usable3(float3 c)
+{
+    return float3(usable(c.x), usable(c.y), usable(c.z));
+}
+
 static float4 framePass(float2 uv, Uniforms u, texture2d<float> scene, sampler s, texture2d<float> previous, sampler s2)
 {
     float aspect = u.resolution.x / max(u.resolution.y, 1.0);
-    float3 current = scene.sample(s, foldSymmetry(uv, u.symmetry, aspect)).rgb;
+    float3 current = usable3(scene.sample(s, foldSymmetry(uv, u.symmetry, aspect)).rgb);
 
     // The previous picture, drawn back very slightly larger so trails
     // drift outwards instead of sitting still, then faded.
     float2 from = (uv - 0.5) * (1.0 - 0.006 * u.chaos) + 0.5;
-    float3 held = previous.sample(s2, from).rgb;
+    float3 held = usable3(previous.sample(s2, from).rgb);
     float3 picture = max(current, held * u.trails);
 
     // When the scene or its symmetry changes, the picture that was on
