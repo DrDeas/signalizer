@@ -9,9 +9,10 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 
 ## Status
 
-Seventeen scenes so far, all drawn through the shared symmetry, trails and
+Thirty-three scenes so far, all drawn through the shared symmetry, trails and
 bloom pipeline in eight palettes. The scene menu lists them in groups (Flow,
-Geometry, Tunnels, Hypnotic, Landscapes, Swarms, Signal):
+Geometry, Tunnels, Hypnotic, Fractals, Fractal architecture, After Escher,
+Landscapes, Cosmos, Signal):
 
 - **Drift** - folding, domain-warped smoke
 - **Monolith** - a folded crystal structure the camera circles; accents regrow it
@@ -30,6 +31,22 @@ Geometry, Tunnels, Hypnotic, Landscapes, Swarms, Signal):
 - **Hive** - hexagonal cells lighting up in travelling waves; kicks light a spreading ring
 - **Labyrinth** - interlocking arcs with light running along them; accents redraw the maze
 - **Horizon** - a glowing grid running to a striped sun between mountains
+- **Mandelbrot** - a slow dive into the seahorse valley and back
+- **Julia** - a Julia set whose constant keeps moving, so it never stops changing shape
+- **Burning Ship** - from the whole fleet down to one small ship
+- **Newton** - the basins of Newton's method for z^n = 1, their borders swirling
+- **Magnet** - Julia sets of the magnet fractal's rule
+- **Multibrot** - the Mandelbrot set growing extra lobes as its power rises
+- **Mandelbulb** - the bulb, turning, its power drifting
+- **Mandelbox** - the box, seen from outside; accents ease it to another scale
+- **Sponge** - a flight down the shaft of a Menger sponge whose holes breathe
+- **Pyramid** - a Sierpinski pyramid that regrows as the space between folds turns
+- **Gates** - a flight through one Sierpinski carpet after another
+- **Gallery** - after Escher's Print Gallery: a picture that contains itself, spiralling inward
+- **Limit** - after the Circle Limit prints: a tiling of the hyperbolic plane
+- **Tessellate** - after Metamorphosis: squares that turn into interlocking creatures
+- **Cosmos** - a flight through a web of glowing knots and filaments, 180,000 points
+- **Galaxy** - coiling arms of stars streaming past, 120,000 points
 
 Presets: ten built-in looks, plus your own, saved as small files in
 `~/Library/Application Support/Fotosynth/Presets`.

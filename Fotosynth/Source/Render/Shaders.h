@@ -592,6 +592,165 @@ static float4 murmurationSprite(float2 coord, float3 colour)
     return float4(colour * d * d, 1.0);
 }
 
+// ---- Scene: Cosmos. A flight through the cosmic web. ---------------------
+//
+// Glowing knots joined by filaments, on every side, without end. The web
+// is a lattice of cells, each with one knot somewhere inside it; a point
+// of light belongs either to a knot or to the thread between two knots.
+
+static float3 cosmosHash3(float3 cell)
+{
+    float n = dot(cell, float3(127.1, 311.7, 74.7));
+    return float3(hash11(n), hash11(n + 19.19), hash11(n + 47.77));
+}
+
+// Where the knot of a cell is: somewhere inside it, swaying slowly.
+static float3 cosmosKnot(float3 cell, float t)
+{
+    float3 h = cosmosHash3(cell);
+    return cell + 0.5 + 0.34 * (h - 0.5) * 2.0 + 0.07 * sin(t * 0.35 + h * 40.0);
+}
+
+// x: 0 for a knot's point, 1 for a thread's. y: how far along the thread. z, w: two random numbers.
+static float4 cosmosKind(float id)
+{
+    float thread = step(0.22, hash11(id * 0.917 + 2.1));
+    float along = hash11(id * 1.37 + 5.5);
+    // Threads are denser near the knots they join.
+    along = 0.5 + 0.5 * sign(along - 0.5) * pow(abs(along * 2.0 - 1.0), 0.65);
+    return float4(thread, along, hash11(id * 2.11 + 0.7), hash11(id * 3.07 + 9.1));
+}
+
+static float4 cosmosPosition(float id, Uniforms u)
+{
+    float4 kind = cosmosKind(id);
+    float deep = 9.0; // how far ahead the web is drawn before it repeats
+    float camera = u.flow * 0.22;
+
+    // The point's cell: within three cells of the path, and always ahead.
+    float3 cell = floor(float3(hash11(id * 0.613 + 1.0) * 6.0 - 3.0, hash11(id * 0.829 + 4.0) * 6.0 - 3.0, hash11(id * 1.091 + 8.0) * deep));
+    cell.z += deep * ceil((camera - 0.6 - cell.z) / deep);
+
+    float3 knot = cosmosKnot(cell, u.flow);
+    float3 p = knot;
+    float3 scatter = float3(hash11(id * 4.1 + 0.3), hash11(id * 5.3 + 0.9), hash11(id * 6.7 + 2.2)) - 0.5;
+    if (kind.x < 0.5)
+    {
+        // A knot: a ball of points, tight at its heart, swelling with the bass.
+        float spread = 0.03 + 0.16 * kind.z * kind.z * kind.z;
+        p += normalize(scatter + 0.0001) * spread * (1.0 + 0.9 * u.bass * u.react + 0.8 * u.kick * u.react);
+    }
+    else
+    {
+        // A thread to the knot of the next cell along one of the three axes, sagging a little.
+        float axis = floor(kind.w * 3.0);
+        float3 step_ = axis < 0.5 ? float3(1.0, 0.0, 0.0) : axis < 1.5 ? float3(0.0, 1.0, 0.0) : float3(0.0, 0.0, 1.0);
+        float3 other = cosmosKnot(cell + step_, u.flow);
+        float3 sag = (cosmosHash3(cell + step_ * 0.5) - 0.5) * 0.45;
+        p = mix(knot, other, kind.y) + sag * sin(kind.y * 3.14159265) + scatter * (0.012 + 0.10 * u.chaos * u.chaos);
+    }
+
+    // The view: straight ahead, rolling slowly.
+    float3 rel = p - float3(0.0, 0.0, camera);
+    rel.xy = rotate2(rel.xy, u.flow * 0.03);
+    float depth = rel.z;
+    if (depth < 0.05)
+        return float4(3.0, 3.0, 0.0, 1.0); // behind the eye: off the picture
+
+    float focal = 1.15 / depth;
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float size = (kind.x < 0.5 ? 2.2 + 3.5 * kind.w : 1.3 + 1.2 * kind.z) * focal * u.resolution.y / 1080.0;
+    float shown = clamp(size, 1.0, 64.0);
+    float light = exp(-depth * 0.36) * smoothstep(0.05, 0.5, depth) * smoothstep(deep, deep - 2.0, depth)
+                * (size * size) / (shown * shown) * (kind.x < 0.5 ? 2.6 : 3.2);
+    return float4(rel.x * focal / aspect, -rel.y * focal, light, shown);
+}
+
+static float3 cosmosColour(float id, Uniforms u)
+{
+    float4 kind = cosmosKind(id);
+    float band = hash11(id * 0.613 + 1.0) + hash11(id * 1.091 + 8.0) * 3.0; // from where it lies in the web
+    // Colour sweeps through the web in slow bands.
+    float turn = 0.5 + 0.5 * sin(band * 1.7 + u.flow * 0.16 + u.morph * 1.57);
+    float3 c;
+    if (kind.x < 0.5)
+        c = mix(u.palette[3].rgb, u.palette[4].rgb, 0.35 + 0.65 * (1.0 - kind.z)) * (0.8 + 1.6 * u.kick * u.react + 0.6 * u.bass * u.react);
+    else
+        c = ramp(u, 0.30 + 0.45 * turn + 0.15 * sin(kind.y * 3.14159265)) * (0.65 + 0.5 * u.mid * u.react);
+    c *= 0.50 + 0.80 * u.heat;
+
+    float spark = step(0.990, hash11(id * 0.37 + floor(u.time * 10.0) * 1.7));
+    c += u.palette[4].rgb * spark * u.high * u.react * 5.0;
+    return c;
+}
+
+static float4 cosmosSprite(float2 coord, float3 colour)
+{
+    return murmurationSprite(coord, colour);
+}
+
+// ---- Scene: Galaxy. Coiling arms of stars streaming past. -----------------
+
+static float4 galaxyPosition(float id, Uniforms u)
+{
+    float deep = 12.0;
+    // Each random number is drawn from the one before, so that no two of them march in step.
+    float h1 = hash11(id * 0.731 + 1.3);
+    float h2 = hash11(h1 * 917.3 + id * 0.0131);
+    float h3 = hash11(h2 * 613.7 + id * 0.0173);
+    float h4 = hash11(h3 * 431.1 + id * 0.0191);
+    float h5 = hash11(h4 * 277.7 + id * 0.0211);
+
+    // Nine in ten stars ride an arm; the rest are scattered between.
+    float arms = floor(2.0 + 4.0 * u.chaos + 0.5);
+    float arm = floor(h1 * arms);
+    float loose = step(0.90, h4);
+    // The arms lie on the wall of a wide tunnel, a band of stars each; the
+    // scattered stars fill the space inside and outside it.
+    float radius = mix(0.80 + 0.55 * h2 * h2, 0.2 + 3.0 * h2, loose);
+    float z = wrap(h3 * deep - u.flow * 0.45, deep);
+
+    // The arms wind as they go away, and the whole coil turns.
+    float spread = (h5 - 0.5) * (h5 - 0.5) * sign(h5 - 0.5) * 1.5 + loose * (h1 - 0.5) * 6.0;
+    float angle = arm * 6.28318530718 / arms + z * 0.62 + spread - u.flow * 0.08 + u.morph * 0.5;
+    radius *= 1.0 + 0.10 * u.bass * u.react + 0.10 * u.kick * u.react * h4;
+    float3 rel = float3(radius * cos(angle), radius * sin(angle), z);
+
+    float depth = rel.z;
+    if (depth < 0.06)
+        return float4(3.0, 3.0, 0.0, 1.0);
+
+    float focal = 1.05 / depth;
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float size = (1.4 + 4.0 * h4 * h4 * h4) * focal * u.resolution.y / 1080.0 * (1.0 + 0.4 * u.kick * u.react);
+    float shown = clamp(size, 1.0, 48.0);
+    float light = 3.6 * exp(-depth * 0.16) * smoothstep(0.06, 0.6, depth) * smoothstep(deep, deep - 2.5, depth) * (size * size) / (shown * shown);
+    return float4(rel.x * focal / aspect, -rel.y * focal, light, shown);
+}
+
+static float3 galaxyColour(float id, Uniforms u)
+{
+    float h1 = hash11(id * 0.731 + 1.3);
+    float h2 = hash11(h1 * 917.3 + id * 0.0131);
+    float h3 = hash11(h2 * 613.7 + id * 0.0173);
+    float h4 = hash11(h3 * 431.1 + id * 0.0191);
+    float arms = floor(2.0 + 4.0 * u.chaos + 0.5);
+    float arm = floor(h1 * arms);
+    // Each arm has its own colour from the palette; the scattered stars are pale.
+    float3 c = ramp(u, 0.36 + 0.60 * fract(arm / arms + 0.15 * h4 + u.morph * 0.25));
+    c = mix(c, u.palette[4].rgb, step(0.90, h4) * 0.6);
+    c *= (0.55 + 0.80 * u.heat) * (0.8 + 0.7 * u.bass * u.react);
+
+    float spark = step(0.990, hash11(id * 0.37 + floor(u.time * 10.0) * 1.7));
+    c += u.palette[4].rgb * spark * u.high * u.react * 5.0;
+    return c;
+}
+
+static float4 galaxySprite(float2 coord, float3 colour)
+{
+    return murmurationSprite(coord, colour);
+}
+
 // ---- Scene: Curtain. Hanging sheets of light. ---------------------------
 
 static float4 sceneCurtain(float2 uv, Uniforms u)
@@ -1141,6 +1300,789 @@ static float4 sceneHorizon(float2 uv, Uniforms u)
     return float4(colour, 1.0);
 }
 
+// ---- Fractals in the plane. ----------------------------------------------
+//
+// Each point of the picture is a number; a rule is applied to it over and
+// over, and the point is coloured by how long the result takes to fly off
+// (or settle). The colours turn round the palette, pushed by the bass.
+
+static float2 complexMultiply(float2 a, float2 b)
+{
+    return float2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x);
+}
+
+static float2 complexDivide(float2 a, float2 b)
+{
+    return float2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(dot(b, b), 0.0000001);
+}
+
+static float2 complexPower(float2 z, float power)
+{
+    float r = length(z);
+    if (r < 0.0000001)
+        return float2(0.0);
+    float angle = atan2(z.y, z.x) * power;
+    return pow(r, power) * float2(cos(angle), sin(angle));
+}
+
+// The colour for a point that flew off after `count` steps (not a whole
+// number: the fraction smooths the bands away). `edge` is 0 far from the
+// set and 1 beside it.
+static float3 escapeColour(Uniforms u, float count, float edge)
+{
+    float bands = 0.022 + 0.05 * u.chaos;
+    float turn = count * bands + u.flow * 0.02 + 0.10 * u.bass * u.react + u.morph * 0.25;
+    float3 colour = wheel(u, turn) * (0.30 + 0.70 * (0.5 + 0.5 * sin(count * 0.55 - u.flow * 0.8)));
+    // Far from the set there is little to see: let it fall away into the dark.
+    colour *= 0.10 + 0.90 * smoothstep(1.5, 9.0, count);
+    // The filaments beside the set glow, and flare on a kick.
+    colour += u.palette[4].rgb * edge * edge * (0.25 + 0.5 * u.high * u.react + 0.9 * u.kick * u.react);
+    return colour;
+}
+
+// The view: `width` of the plane across the picture's height, centred on
+// `centre`, turned by `angle`.
+static float2 planePoint(float2 uv, Uniforms u, float2 centre, float width, float angle)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    return centre + rotate2((uv - 0.5) * float2(aspect, -1.0), angle) * width;
+}
+
+// A slow breath between 0 and 1 and back, for zooming in and out.
+static float breath(float t)
+{
+    return 0.5 - 0.5 * cos(t);
+}
+
+// ---- Scene: Mandelbrot. A slow dive into the seahorse valley. ------------
+
+static float4 sceneMandelbrot(float2 uv, Uniforms u)
+{
+    float dive = breath(u.flow * 0.045);
+    float width = exp(mix(1.1, -6.4, dive)) * (1.0 - 0.06 * u.bass * u.react);
+    float2 c = planePoint(uv, u, float2(-0.743643887, 0.131825904), width, u.flow * 0.03 + u.morph * 0.5);
+
+    float2 z = float2(0.0);
+    float count = 0.0;
+    float escaped = 0.0;
+    for (int i = 0; i < 220; ++i)
+    {
+        z = float2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+        if (dot(z, z) > 256.0)
+        {
+            escaped = 1.0;
+            break;
+        }
+        count += 1.0;
+    }
+    if (escaped < 0.5)
+        return float4(u.palette[0].rgb + u.palette[1].rgb * 0.10 * u.bass * u.react, 1.0);
+
+    count += 1.0 - log2(max(log2(dot(z, z)) * 0.5, 0.0001));
+    float edge = smoothstep(18.0, 150.0, count);
+    return float4(mix(u.palette[0].rgb, escapeColour(u, count, edge), 0.94), 1.0);
+}
+
+// ---- Scene: Julia. A set that never stops changing shape. ----------------
+
+static float4 sceneJulia(float2 uv, Uniforms u)
+{
+    // The constant circles the edge of the Mandelbrot set, where the shapes
+    // are richest; the bass pushes it in and out.
+    float around = u.flow * 0.11 + u.morph * 0.9;
+    float2 c = (0.7885 - 0.035 * u.bass * u.react) * float2(cos(around), sin(around));
+
+    float2 z = planePoint(uv, u, float2(0.0), 2.9 - 1.5 * u.chaos, u.flow * 0.04);
+    float count = 0.0;
+    float escaped = 0.0;
+    float trap = 100.0; // the closest the point ever comes to the middle
+    for (int i = 0; i < 160; ++i)
+    {
+        z = float2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+        trap = min(trap, dot(z, z));
+        if (dot(z, z) > 256.0)
+        {
+            escaped = 1.0;
+            break;
+        }
+        count += 1.0;
+    }
+    if (escaped < 0.5)
+    {
+        // Inside, the set is shaded by how close each point came to the middle.
+        float inner = sqrt(trap);
+        float3 inside = ramp(u, 0.12 + 0.55 * (0.5 + 0.5 * sin(inner * 14.0 - u.flow * 0.9)));
+        return float4(inside * (0.35 + 0.5 * u.bass * u.react), 1.0);
+    }
+    count += 1.0 - log2(max(log2(dot(z, z)) * 0.5, 0.0001));
+    float edge = smoothstep(8.0, 70.0, count);
+    return float4(mix(u.palette[0].rgb, escapeColour(u, count, edge), 0.94), 1.0);
+}
+
+// ---- Scene: Burning Ship. The fractal with masts and rigging. ------------
+
+static float4 sceneBurningship(float2 uv, Uniforms u)
+{
+    // From the whole fleet down to one small ship on the horizon, and back.
+    float dive = breath(u.flow * 0.05);
+    float width = exp(mix(0.75, -2.75, dive)) * (1.0 - 0.05 * u.bass * u.react);
+    float2 centre = mix(float2(-0.55, 0.45), float2(-1.757, 0.028), smoothstep(0.0, 0.45, dive));
+    float2 c = planePoint(uv, u, centre, width, 0.0);
+    c.y = -c.y; // the ship floats mast-up this way round
+
+    float2 z = float2(0.0);
+    float count = 0.0;
+    float escaped = 0.0;
+    for (int i = 0; i < 180; ++i)
+    {
+        z = abs(z);
+        z = float2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
+        if (dot(z, z) > 256.0)
+        {
+            escaped = 1.0;
+            break;
+        }
+        count += 1.0;
+    }
+    if (escaped < 0.5)
+        return float4(u.palette[0].rgb, 1.0);
+
+    count += 1.0 - log2(max(log2(dot(z, z)) * 0.5, 0.0001));
+    float edge = smoothstep(10.0, 90.0, count);
+    return float4(mix(u.palette[0].rgb, escapeColour(u, count, edge), 0.94), 1.0);
+}
+
+// ---- Scene: Newton. Basins of attraction, swirling. ----------------------
+
+static float4 sceneNewton(float2 uv, Uniforms u)
+{
+    // Newton's method hunting the roots of z^n = 1. Each point is coloured
+    // by the root it ends at and shaded by how long it took. The step is
+    // turned a little off true, which sets the borders swirling.
+    float n = floor(3.0 + 4.0 * u.chaos + 0.5);
+    float lean = 0.55 * sin(u.flow * 0.13) + 0.35 * u.bass * u.react;
+    float2 relax = float2(cos(lean), sin(lean)) * (1.0 + 0.25 * sin(u.flow * 0.09));
+
+    float2 z = planePoint(uv, u, float2(0.0), 3.0, u.flow * 0.05 + u.morph * 0.6);
+    float count = 0.0;
+    float settle = 0.0;
+    for (int i = 0; i < 40; ++i)
+    {
+        float2 zn1 = complexPower(z, n - 1.0);
+        float2 zn = complexMultiply(zn1, z);
+        float2 step_ = complexMultiply(relax, complexDivide(zn - float2(1.0, 0.0), n * zn1));
+        z -= step_;
+        float moved = dot(step_, step_);
+        settle += exp(-moved * 40.0);
+        if (moved < 0.000001)
+            break;
+        count += 1.0;
+    }
+
+    // Which root: its place round the circle.
+    float which = floor(atan2(z.y, z.x) / 6.28318530718 * n + 0.5);
+    float shade = 0.5 + 0.5 * sin(count * 0.9 - u.flow * 1.1);
+    float3 colour = wheel(u, which / n + u.flow * 0.015 + u.morph * 0.25) * (0.22 + 0.78 * shade);
+
+    // Points that never settle sit on the borders: they glow.
+    float border = smoothstep(14.0, 36.0, count);
+    colour = mix(colour, u.palette[4].rgb * (0.5 + 0.5 * u.high * u.react + 0.9 * u.kick * u.react), border);
+    colour *= 0.55 + 0.45 * smoothstep(0.0, 6.0, settle);
+    return float4(mix(u.palette[0].rgb, colour, 0.94), 1.0);
+}
+
+// ---- Scene: Magnet. A fractal from the physics of magnets. ---------------
+
+static float4 sceneMagnet(float2 uv, Uniforms u)
+{
+    // The Julia sets of the magnet rule: the constant wanders, and the
+    // shape follows. Points either fly off or settle at 1.
+    float around = u.flow * 0.09 + u.morph * 0.8;
+    float2 c = float2(1.35, 0.0) + (0.95 + 0.06 * u.bass * u.react) * float2(cos(around), 0.8 * sin(around));
+
+    float2 z = planePoint(uv, u, float2(0.0), 5.2 - 2.4 * u.chaos, u.flow * 0.03);
+    float count = 0.0;
+    float ending = 0.0; // 1 flew off, 2 settled
+    for (int i = 0; i < 90; ++i)
+    {
+        float2 top = complexMultiply(z, z) + c - float2(1.0, 0.0);
+        float2 bottom = 2.0 * z + c - float2(2.0, 0.0);
+        float2 q = complexDivide(top, bottom);
+        z = complexMultiply(q, q);
+        if (dot(z, z) > 10000.0)
+        {
+            ending = 1.0;
+            break;
+        }
+        float2 from = z - float2(1.0, 0.0);
+        if (dot(from, from) < 0.00001)
+        {
+            ending = 2.0;
+            break;
+        }
+        count += 1.0;
+    }
+    if (ending < 0.5)
+        return float4(u.palette[0].rgb, 1.0);
+
+    if (ending > 1.5)
+    {
+        // Settled: rings of the palette's deeper colours.
+        float3 calm = ramp(u, 0.15 + 0.5 * (0.5 + 0.5 * sin(count * 0.8 + u.flow * 0.7)));
+        return float4(calm * (0.5 + 0.5 * u.bass * u.react), 1.0);
+    }
+    count += 1.0 - log2(max(log2(dot(z, z)) / log2(10000.0), 0.0001));
+    float edge = smoothstep(6.0, 40.0, count);
+    return float4(mix(u.palette[0].rgb, escapeColour(u, count * 2.0, edge), 0.94), 1.0);
+}
+
+// ---- Scene: Multibrot. The Mandelbrot set growing extra lobes. -----------
+
+static float4 sceneMultibrot(float2 uv, Uniforms u)
+{
+    // The same rule as the Mandelbrot set with a different power: 2 gives
+    // the familiar shape, 3 two lobes, 4 three, and the powers between
+    // them show one shape growing out of another.
+    float power = 2.0 + 4.0 * breath(u.flow * 0.06) + 0.20 * u.bass * u.react;
+    float2 c = planePoint(uv, u, float2(-0.15 * (3.0 - min(power, 3.0)), 0.0), 3.1 - 0.9 * u.chaos, u.flow * 0.05 + u.morph * 0.5);
+
+    float2 z = float2(0.0);
+    float count = 0.0;
+    float escaped = 0.0;
+    float trap = 100.0;
+    for (int i = 0; i < 70; ++i)
+    {
+        z = complexPower(z, power) + c;
+        trap = min(trap, dot(z, z));
+        if (dot(z, z) > 64.0)
+        {
+            escaped = 1.0;
+            break;
+        }
+        count += 1.0;
+    }
+    if (escaped < 0.5)
+    {
+        float3 inside = ramp(u, 0.10 + 0.5 * (0.5 + 0.5 * sin(sqrt(trap) * 18.0 - u.flow * 0.9)));
+        return float4(inside * (0.30 + 0.5 * u.bass * u.react), 1.0);
+    }
+    count += 1.0 - log(max(log(dot(z, z)) * 0.5, 0.0001) / log(8.0)) / log(power);
+    float edge = smoothstep(5.0, 40.0, count);
+    return float4(mix(u.palette[0].rgb, escapeColour(u, count * 2.0, edge), 0.94), 1.0);
+}
+
+// ---- Fractals in space. ---------------------------------------------------
+//
+// Four solid fractals share one way of being drawn: a ray is walked out
+// from the eye, each step as long as the nearest surface is known to be
+// far. `which` chooses the shape: 0 the Mandelbulb, 1 the Mandelbox, 2 an
+// endless Menger sponge, 3 a Sierpinski pyramid. `shape` is the one number
+// each of them is tuned by.
+
+static float solidMap(float3 p, float which, float shape)
+{
+    if (which < 0.5)
+    {
+        // Mandelbulb: the Mandelbrot rule carried into three dimensions.
+        float3 z = p;
+        float dr = 1.0;
+        float r = 0.0;
+        for (int i = 0; i < 7; ++i)
+        {
+            r = length(z);
+            if (r > 2.0)
+                break;
+            float theta = acos(clamp(z.z / r, -1.0, 1.0)) * shape;
+            float phi = atan2(z.y, z.x) * shape;
+            dr = pow(r, shape - 1.0) * shape * dr + 1.0;
+            z = pow(r, shape) * float3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta)) + p;
+        }
+        return 0.5 * log(max(r, 0.0001)) * r / dr;
+    }
+    if (which < 1.5)
+    {
+        // Mandelbox: fold space in on itself, box-wise and ball-wise, and scale.
+        float3 z = p;
+        float dr = 1.0;
+        for (int i = 0; i < 10; ++i)
+        {
+            z = clamp(z, -1.0, 1.0) * 2.0 - z;
+            float r2 = dot(z, z);
+            if (r2 < 0.25)
+            {
+                z *= 4.0;
+                dr *= 4.0;
+            }
+            else if (r2 < 1.0)
+            {
+                z /= r2;
+                dr /= r2;
+            }
+            z = z * shape + p;
+            dr = dr * abs(shape) + 1.0;
+        }
+        return length(z) / abs(dr);
+    }
+    if (which < 2.5)
+    {
+        // Menger sponge, without end in every direction. `shape` is how
+        // wide its holes stand open.
+        float d = -1000.0;
+        float scale = 1.0;
+        for (int i = 0; i < 4; ++i)
+        {
+            float3 a = p * scale;
+            a = a - 2.0 * floor(a * 0.5) - 1.0;
+            scale *= 3.0;
+            float3 r = abs(1.0 - 3.0 * abs(a));
+            float open = min(max(r.x, r.y), min(max(r.y, r.z), max(r.z, r.x)));
+            d = max(d, (open - shape) / scale);
+        }
+        return d;
+    }
+    // Sierpinski pyramid: fold toward one corner, double, repeat. `shape`
+    // turns the space a little between folds, which regrows it.
+    float scale = 1.0;
+    for (int i = 0; i < 9; ++i)
+    {
+        p.xy = rotate2(p.xy, shape);
+        if (p.x + p.y < 0.0)
+            p.xy = -p.yx;
+        if (p.x + p.z < 0.0)
+            p.xz = -p.zx;
+        if (p.y + p.z < 0.0)
+            p.yz = -p.zy;
+        p = p * 2.0 - float3(1.0);
+        scale *= 2.0;
+    }
+    return (length(p) - 1.5) / scale;
+}
+
+// A number from 0 to 1 that varies over the surface, for colouring it.
+static float solidTint(float3 p, float which, float shape)
+{
+    if (which < 0.5)
+    {
+        float3 z = p;
+        float trap = 10.0;
+        for (int i = 0; i < 5; ++i)
+        {
+            float r = length(z);
+            if (r > 2.0)
+                break;
+            float theta = acos(clamp(z.z / r, -1.0, 1.0)) * shape;
+            float phi = atan2(z.y, z.x) * shape;
+            z = pow(r, shape) * float3(sin(theta) * cos(phi), sin(theta) * sin(phi), cos(theta)) + p;
+            trap = min(trap, length(z));
+        }
+        return clamp(trap, 0.0, 1.0);
+    }
+    if (which < 1.5)
+    {
+        float3 z = p;
+        float trap = 10.0;
+        for (int i = 0; i < 6; ++i)
+        {
+            z = clamp(z, -1.0, 1.0) * 2.0 - z;
+            float r2 = dot(z, z);
+            if (r2 < 0.25)
+                z *= 4.0;
+            else if (r2 < 1.0)
+                z /= r2;
+            z = z * shape + p;
+            trap = min(trap, r2);
+        }
+        return clamp(sqrt(trap) * 0.7, 0.0, 1.0);
+    }
+    if (which < 2.5)
+    {
+        // Finer blocks take further colours.
+        float3 a = p * 3.0;
+        a = a - 2.0 * floor(a * 0.5) - 1.0;
+        float3 b = p * 9.0;
+        b = b - 2.0 * floor(b * 0.5) - 1.0;
+        return clamp(0.5 + 0.25 * (a.x * a.y + a.y * a.z) + 0.2 * b.x * b.z, 0.0, 1.0);
+    }
+    return clamp(0.5 + 0.35 * sin(p.x * 2.1 + p.y * 1.7 - p.z * 1.3), 0.0, 1.0);
+}
+
+// Draws one of the solids from `eye`, looking at `target`. `reach` is how
+// far the ray is walked; beyond it the surface fades into the background.
+static float4 solidRender(float2 uv, Uniforms u, float which, float shape, float3 eye, float3 target, float reach, float lens)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = (uv - 0.5) * float2(aspect, 1.0);
+
+    float3 forward = normalize(target - eye);
+    float3 right = normalize(cross(float3(0.0, 1.0, 0.0), forward));
+    float3 up = cross(forward, right);
+    float3 ray = normalize(forward * lens + right * screen.x - up * screen.y);
+
+    float travelled = 0.0;
+    float halo = 0.0;
+    float steps = 0.0;
+    bool hit = false;
+    for (int i = 0; i < 96; ++i)
+    {
+        float d = solidMap(eye + ray * travelled, which, shape);
+        halo += 0.0025 / (0.02 + d * d * 60.0);
+        if (d < 0.0010 * travelled + 0.0002)
+        {
+            hit = true;
+            break;
+        }
+        travelled += d * 0.85;
+        steps += 1.0;
+        if (travelled > reach)
+            break;
+    }
+
+    float3 glow = u.palette[4].rgb;
+    float3 back = u.palette[0].rgb * (1.0 - 0.5 * length(screen)) + u.palette[1].rgb * 0.22 * max(0.0, 0.7 - length(screen));
+    float3 colour = back;
+
+    if (hit)
+    {
+        float3 p = eye + ray * travelled;
+        float e = 0.0012 * travelled + 0.0003;
+        float3 normal = normalize(float3(
+            solidMap(p + float3(e, 0.0, 0.0), which, shape) - solidMap(p - float3(e, 0.0, 0.0), which, shape),
+            solidMap(p + float3(0.0, e, 0.0), which, shape) - solidMap(p - float3(0.0, e, 0.0), which, shape),
+            solidMap(p + float3(0.0, 0.0, e), which, shape) - solidMap(p - float3(0.0, 0.0, e), which, shape)));
+
+        // Lit from over the eye's shoulder, so the light travels with the view.
+        float3 light = normalize(forward * -0.55 + up * 0.75 + right * 0.45);
+        float diffuse = max(dot(normal, light), 0.0);
+        float rim = pow(1.0 - max(dot(normal, -ray), 0.0), 3.0);
+        float occlusion = 1.0 - steps / 96.0;
+        occlusion = occlusion * occlusion;
+
+        float tint = solidTint(p, which, shape);
+        float3 surface = ramp(u, 0.22 + 0.66 * tint);
+        colour = surface * (0.07 + 0.85 * diffuse) * occlusion;
+        colour += u.palette[3].rgb * rim * (0.30 + 0.60 * u.mid * u.react) * occlusion;
+
+        // Kicks light the crevices; the highs glint on the edges.
+        colour += glow * (1.0 - occlusion) * (0.05 + 1.3 * u.kick * u.react);
+        colour += glow * rim * rim * u.high * u.react * 0.8;
+        colour = mix(colour, back, smoothstep(0.45, 1.0, travelled / reach));
+    }
+
+    colour += u.palette[2].rgb * halo * (0.03 + 0.24 * u.heat + 0.40 * u.kick * u.react);
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Mandelbulb. ---------------------------------------------------
+
+static float4 sceneMandelbulb(float2 uv, Uniforms u)
+{
+    // The power decides how many lobes the bulb has; it drifts, and the bass leans on it.
+    float power = 7.0 + 2.5 * sin(u.flow * 0.05 + u.morph * 1.3) + 2.0 * (u.chaos - 0.5) + 0.35 * u.bass * u.react;
+    float orbit = u.flow * 0.10;
+    float distance = 3.5 - 0.15 * u.bass * u.react;
+    float3 eye = float3(sin(orbit) * distance, 1.0 * sin(orbit * 0.63), cos(orbit) * distance);
+    return solidRender(uv, u, 0.0, power, eye, float3(0.0), 6.5, 1.55);
+}
+
+// ---- Scene: Mandelbox. ----------------------------------------------------
+
+static float4 sceneMandelbox(float2 uv, Uniforms u)
+{
+    // The scale decides how ornate the box is; each accent eases it to another.
+    float scale = 2.55 + 0.30 * sin(u.morph * 1.7) + 0.5 * (u.chaos - 0.5) + 0.04 * u.bass * u.react;
+    float orbit = u.flow * 0.07;
+    // The box is larger at smaller scales: stand back in proportion.
+    float size = 2.0 * (scale + 1.0) / (scale - 1.0);
+    float distance = size * 3.3 - 0.6 * u.bass * u.react;
+    float3 eye = float3(sin(orbit) * distance, 0.38 * distance * sin(orbit * 0.55), cos(orbit) * distance);
+    return solidRender(uv, u, 1.0, scale, eye, float3(0.0), distance * 2.0, 1.5);
+}
+
+// ---- Scene: Sponge. A flight down the shaft of a Menger sponge. ----------
+
+static float4 sceneSponge(float2 uv, Uniforms u)
+{
+    // The holes breathe open and shut with the bass; chaos opens them wider.
+    float open = 1.0 + 0.10 * sin(u.flow * 0.21) + 0.22 * (u.chaos - 0.5) + 0.07 * u.bass * u.react;
+    float along = u.flow * 0.22;
+    float3 eye = float3(0.10 * sin(u.flow * 0.13), 0.10 * cos(u.flow * 0.11), along);
+    float3 target = eye + float3(0.25 * sin(u.flow * 0.07 + u.morph), 0.20 * sin(u.flow * 0.09), 1.0);
+    return solidRender(uv, u, 2.0, open, eye, target, 7.0, 0.95);
+}
+
+// ---- Scene: Pyramid. A Sierpinski pyramid that regrows. ------------------
+
+static float4 scenePyramid(float2 uv, Uniforms u)
+{
+    // Turning the space between folds breaks the pyramid into new forms.
+    float turn = 0.22 * sin(u.morph * 1.1) * (0.4 + 1.2 * u.chaos) + 0.03 * u.bass * u.react;
+    float orbit = u.flow * 0.11;
+    float distance = 3.7 - 0.2 * u.bass * u.react;
+    float3 eye = float3(sin(orbit) * distance, 1.5 + 0.8 * sin(orbit * 0.5), cos(orbit) * distance);
+    return solidRender(uv, u, 3.0, turn, eye, float3(0.0, 0.1, 0.0), 9.0, 1.7);
+}
+
+// ---- Scene: Gates. A flight through one Sierpinski carpet after another. --
+
+// How deep inside the carpet's material this point is: negative in a hole.
+static float carpetSolid(float2 p, float open)
+{
+    float solid = 1.0;
+    float scale = 1.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 f = abs(fract(p) - 0.5);       // 0 at the middle of this cell
+        float hole = (1.0 / 6.0) * open - max(f.x, f.y); // positive inside the middle hole
+        solid = min(solid, -hole / scale);
+        p *= 3.0;
+        scale *= 3.0;
+    }
+    return solid;
+}
+
+static float4 sceneGates(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 screen = (uv - 0.5) * float2(aspect, 1.0);
+    screen = rotate2(screen, 0.15 * sin(u.flow * 0.07));
+
+    float3 colour = u.palette[0].rgb;
+    float spacing = 0.42;
+    float travel = u.flow * 0.16;
+    float passed = floor(travel / spacing);
+    float into = travel - passed * spacing;
+
+    // The nearest carpet is drawn last, over the ones behind it.
+    for (int i = 8; i >= 0; --i)
+    {
+        float number = passed + float(i) + 1.0;
+        float depth = (float(i) + 1.0) * spacing - into;
+        if (depth < 0.02)
+            continue;
+
+        // Each carpet hangs a little turned from the one before, its holes at their own width.
+        float2 at = rotate2(screen * depth * 1.35, 0.10 * sin(number * 1.3) + u.morph * 0.5);
+        float open = 1.0 + 0.30 * sin(number * 1.9 + u.flow * 0.5) + 0.5 * (u.chaos - 0.5) + 0.30 * u.bass * u.react;
+        float solid = carpetSolid(at / (2.2) + float2(0.5), open);
+
+        float edge = 0.0035 * depth;
+        float cover = smoothstep(0.0, edge, solid);
+        float fog = exp(-depth * 0.75);
+        float3 face = ramp(u, 0.22 + 0.50 * fract(number * 0.21));
+        face *= 0.35 + 0.45 * smoothstep(0.0, 0.05, solid);
+        // The rims of the holes are lit; a kick runs down the row of gates.
+        float rim = exp(-max(solid, 0.0) * 55.0) * cover;
+        float pulse = exp(-abs(depth - (1.0 - u.kick) * 3.5) * 2.5) * u.kick * u.react;
+        face += u.palette[3].rgb * rim * (0.6 + 0.8 * u.mid * u.react) + u.palette[4].rgb * rim * (0.2 + 1.6 * pulse + 0.5 * u.high * u.react);
+
+        colour = mix(colour, mix(u.palette[0].rgb, face, fog), cover * smoothstep(0.02, 0.25, depth));
+    }
+    return float4(colour, 1.0);
+}
+
+// ---- After Escher. ---------------------------------------------------------
+
+// ---- Scene: Gallery. A picture that contains itself, spiralling inward. ---
+//
+// After "Print Gallery": the picture is wound round its own middle, so
+// that following it once round brings you to a smaller copy of where you
+// began, and the zoom never arrives.
+
+static float3 galleryPicture(float2 p, Uniforms u, float level)
+{
+    // p lies in a square ring: its larger coordinate runs from 1 to 4.
+    float size = max(abs(p.x), abs(p.y));
+    float3 paper = mix(u.palette[1].rgb, u.palette[2].rgb, 0.35) * 0.55;
+    float3 colour = paper;
+
+    // A tiled floor in two tones, coarser toward the outside of the ring.
+    float2 tile = floor(p * 2.0);
+    float check = wrap(tile.x + tile.y, 2.0);
+    colour = mix(paper * 0.55, mix(u.palette[2].rgb, u.palette[3].rgb, 0.5 + 0.5 * sin(level * 1.7 + u.morph * 1.57)) * 0.85, check);
+
+    // A window in every tile: an arch of light, lit by the mids and flaring on kicks.
+    float2 f = fract(p * 2.0) - 0.5;
+    float arch = max(abs(f.x) - 0.17, max(-f.y - 0.26, length(float2(f.x, max(f.y - 0.06, 0.0))) - 0.17));
+    float window = 1.0 - smoothstep(0.0, 0.02, arch);
+    float lit = 0.35 + 0.65 * (0.5 + 0.5 * sin(tile.x * 1.3 + tile.y * 2.1 + u.flow * 0.6));
+    colour = mix(colour, u.palette[4].rgb * lit * (0.55 + 0.6 * u.mid * u.react + 0.8 * u.kick * u.react), window);
+    colour = mix(colour, u.palette[0].rgb, (1.0 - smoothstep(0.0, 0.025, abs(arch) - 0.012)) * 0.9);
+
+    // The frame round each copy of the picture.
+    float frame = smoothstep(1.16, 1.12, size) + smoothstep(3.55, 3.62, size);
+    colour = mix(colour, u.palette[0].rgb + u.palette[3].rgb * 0.30, clamp(frame, 0.0, 1.0));
+    float inlay = exp(-abs(size - 1.07) * 60.0) + exp(-abs(size - 3.80) * 30.0);
+    colour += u.palette[4].rgb * inlay * (0.35 + 0.7 * u.high * u.react);
+    return colour;
+}
+
+static float4 sceneGallery(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0);
+    p = rotate2(p, u.flow * 0.03);
+
+    // To the logarithm: across is now "how far out", up is "how far round".
+    float ratio = log(4.0);
+    float2 w = float2(log(length(p) + 0.00001), atan2(p.y, p.x));
+    w.x -= u.flow * 0.10 + 0.10 * u.bass * u.react; // the endless zoom
+
+    // Shear the logarithm so that once round lands one copy further in.
+    // Chaos winds it tighter: none at 0, one copy at the middle, two at the top.
+    float copies = floor(u.chaos * 2.0 + 0.5);
+    float2 turned = float2(w.x + w.y * copies * ratio / 6.28318530718, w.y - w.x * copies * ratio / 6.28318530718 * 0.0);
+    w = turned;
+
+    // Back from the logarithm, then into the one ring every copy shares.
+    float2 q = exp(w.x) * float2(cos(w.y), sin(w.y));
+    float size = max(abs(q.x), abs(q.y));
+    float level = floor(log(max(size, 0.0000001)) / ratio);
+    q /= exp(level * ratio);
+
+    float3 colour = galleryPicture(q, u, level);
+    colour *= 0.80 + 0.20 * smoothstep(0.0, 0.5, length(p));
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Limit. A tiling of the hyperbolic plane, crowding to its rim. --
+//
+// After the "Circle Limit" prints: the same tile repeats for ever, each
+// copy smaller as it nears the edge of the disc, which none ever reach.
+
+static float4 sceneLimit(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 z = (uv - 0.5) * float2(aspect, 1.0) * 2.08;
+    float r2 = dot(z, z);
+    float3 back = u.palette[0].rgb;
+    if (r2 >= 1.0)
+    {
+        // Outside the disc: its rim glows.
+        float3 rim = u.palette[3].rgb * exp(-(sqrt(r2) - 1.0) * 26.0) * (0.5 + 0.8 * u.kick * u.react);
+        return float4(back + rim, 1.0);
+    }
+
+    // Slide the whole plane under the disc: the tiles stream across it.
+    float2 a = (0.55 + 0.10 * u.bass * u.react) * float2(cos(u.flow * 0.10), sin(u.flow * 0.13));
+    float2 top = z - a;
+    float2 bottom = float2(1.0, 0.0) - complexMultiply(float2(a.x, -a.y), z);
+    z = complexDivide(top, bottom);
+    z = rotate2(z, u.flow * 0.04 + u.morph * 0.6);
+
+    // The tile: a triangle with corners of pi/P, pi/Q and a right angle.
+    float pick = floor(u.chaos * 4.0 + 0.5);
+    float P = pick < 0.5 ? 4.0 : pick < 1.5 ? 6.0 : pick < 2.5 ? 5.0 : pick < 3.5 ? 7.0 : 8.0;
+    float Q = pick < 0.5 ? 6.0 : pick < 1.5 ? 4.0 : pick < 2.5 ? 4.0 : pick < 3.5 ? 3.0 : 3.0;
+    float sp = sin(3.14159265 / P);
+    float cp = cos(3.14159265 / P);
+    float cq = cos(3.14159265 / Q);
+    float span = sqrt(cq * cq - sp * sp);
+    float radius = sp / span;
+    float2 centre = float2(cq / span, 0.0);
+    float2 normal = float2(-sp, cp);
+
+    // Fold the point into the one tile, counting the folds.
+    float folds = 0.0;
+    for (int i = 0; i < 40; ++i)
+    {
+        float moved = 0.0;
+        if (z.y < 0.0)
+        {
+            z.y = -z.y;
+            folds += 1.0;
+            moved = 1.0;
+        }
+        float over = dot(z, normal);
+        if (over > 0.0)
+        {
+            z -= 2.0 * over * normal;
+            folds += 1.0;
+            moved = 1.0;
+        }
+        float2 d = z - centre;
+        float d2 = dot(d, d);
+        if (d2 < radius * radius)
+        {
+            z = centre + d * (radius * radius / d2);
+            folds += 1.0;
+            moved = 1.0;
+        }
+        if (moved < 0.5)
+            break;
+    }
+
+    // Tiles alternate light and dark, like the fish and the gaps between them.
+    float parity = wrap(folds, 2.0);
+    float3 light = mix(u.palette[3].rgb, u.palette[4].rgb, 0.45);
+    float3 dark = mix(u.palette[1].rgb, u.palette[2].rgb, 0.45 + 0.35 * sin(u.morph * 1.57));
+    float3 colour = mix(dark, light, parity);
+
+    // Inside each tile: a spine along its long side and an eye near its corner.
+    float toSide = min(z.y, min(-dot(z, normal), length(z - centre) - radius));
+    float spine = exp(-abs(length(z - centre) - radius * 1.22) * 90.0);
+    float eye = 1.0 - smoothstep(0.012, 0.020, length(z - float2(0.16, 0.05)));
+    float3 ink = mix(light, dark, parity);
+    colour = mix(colour, ink, clamp(spine * 0.55 + eye, 0.0, 1.0));
+
+    // The edges between tiles, and light running in from the rim on a kick.
+    float fine = 0.010 + 0.02 * (1.0 - r2);
+    colour = mix(u.palette[0].rgb, colour, smoothstep(0.0, fine * 0.35, toSide));
+    float rimward = smoothstep(0.35, 1.0, r2);
+    colour *= 1.0 - 0.75 * rimward * rimward;
+    colour += u.palette[4].rgb * parity * (0.10 * u.high * u.react + 0.55 * u.kick * u.react * exp(-abs(sqrt(r2) - (1.0 - u.kick)) * 7.0));
+    colour += u.palette[3].rgb * exp(-(1.0 - sqrt(r2)) * 30.0) * 0.6;
+    return float4(colour, 1.0);
+}
+
+// ---- Scene: Tessellate. Squares that turn into interlocking creatures. ----
+//
+// After "Metamorphosis" and "Sky and Water": a plain chequerboard at one
+// side, whose edges bend further and further until every square has
+// become a figure locked into its neighbours.
+
+static float4 sceneTessellate(float2 uv, Uniforms u)
+{
+    float aspect = u.resolution.x / max(u.resolution.y, 1.0);
+    float2 p = (uv - 0.5) * float2(aspect, 1.0) * (4.0 + 6.0 * u.chaos);
+    p += float2(u.flow * 0.10, 0.0);
+
+    // How far the change has gone: a wave of it crosses the picture, pushed by the bass.
+    float across = (uv.x - 0.5) * 2.2 + 0.9 * sin(u.flow * 0.09 + u.morph * 1.2);
+    float change = smoothstep(-0.9, 0.9, across) * (0.75 + 0.35 * u.bass * u.react);
+
+    // Bend the grid's edges. Each edge is bent the same on both sides, so
+    // the light and dark figures stay the same shape as each other.
+    float tau = 6.28318530718;
+    float2 bend = float2(0.20 * sin(tau * p.y) + 0.09 * sin(2.0 * tau * p.y + 1.1),
+                         0.17 * sin(tau * p.x) - 0.10 * sin(2.0 * tau * p.x + 0.6));
+    float2 q = p + bend * change;
+
+    float2 cell = floor(q);
+    float2 f = fract(q);
+    float parity = wrap(cell.x + cell.y, 2.0);
+
+    float3 light = 0.68 * mix(u.palette[3].rgb, u.palette[4].rgb, 0.55);
+    float3 dark = mix(u.palette[0].rgb, u.palette[1].rgb, 0.75);
+    float3 mine = mix(dark, light, parity);
+    float3 other = mix(light, dark, parity);
+    float3 colour = mine;
+
+    // As a square becomes a creature it gains an eye and markings.
+    float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+    float2 eyeAt = mix(float2(0.74, 0.70), float2(0.26, 0.70), parity);
+    float eye = (1.0 - smoothstep(0.035, 0.050, length(f - eyeAt))) * change;
+    float marks = (0.5 + 0.5 * sin((f.x + f.y * 0.6) * 30.0)) * smoothstep(0.10, 0.30, edge) * (1.0 - smoothstep(0.30, 0.45, edge));
+    colour = mix(colour, other, eye);
+    colour = mix(colour, mix(mine, other, 0.28), marks * change * (0.6 + 0.6 * u.mid * u.react));
+
+    // The line between figures; highs glint along it, kicks light the light ones.
+    float line = 1.0 - smoothstep(0.0, 0.025, edge);
+    colour = mix(colour, u.palette[2].rgb * 0.8, line * 0.85);
+    colour += u.palette[4].rgb * line * 0.5 * u.high * u.react;
+    colour += light * parity * 0.35 * u.kick * u.react;
+    return float4(colour, 1.0);
+}
+
 // ---- Frame: symmetry and trails. --------------------------------------
 
 static float2 foldSymmetry(float2 uv, float symmetry, float aspect)
@@ -1321,6 +2263,76 @@ fragment float4 fs_scene_horizon(VertexOut in [[stage_in]], constant Uniforms& u
     return sceneHorizon(in.uv, u);
 }
 
+fragment float4 fs_scene_mandelbrot(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMandelbrot(in.uv, u);
+}
+
+fragment float4 fs_scene_julia(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneJulia(in.uv, u);
+}
+
+fragment float4 fs_scene_burningship(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneBurningship(in.uv, u);
+}
+
+fragment float4 fs_scene_newton(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneNewton(in.uv, u);
+}
+
+fragment float4 fs_scene_magnet(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMagnet(in.uv, u);
+}
+
+fragment float4 fs_scene_multibrot(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMultibrot(in.uv, u);
+}
+
+fragment float4 fs_scene_mandelbulb(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMandelbulb(in.uv, u);
+}
+
+fragment float4 fs_scene_mandelbox(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneMandelbox(in.uv, u);
+}
+
+fragment float4 fs_scene_sponge(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneSponge(in.uv, u);
+}
+
+fragment float4 fs_scene_pyramid(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return scenePyramid(in.uv, u);
+}
+
+fragment float4 fs_scene_gates(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneGates(in.uv, u);
+}
+
+fragment float4 fs_scene_gallery(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneGallery(in.uv, u);
+}
+
+fragment float4 fs_scene_limit(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneLimit(in.uv, u);
+}
+
+fragment float4 fs_scene_tessellate(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]])
+{
+    return sceneTessellate(in.uv, u);
+}
+
 fragment float4 fs_scene_spectra(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],
                                  texture2d<float> data [[texture(0)]], sampler s [[sampler(0)]])
 {
@@ -1347,6 +2359,36 @@ vertex PointOut vs_scene_murmuration(uint vid [[vertex_id]], constant Uniforms& 
 fragment float4 fs_scene_murmuration(PointOut in [[stage_in]], float2 coord [[point_coord]])
 {
     return murmurationSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_cosmos(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = cosmosPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = cosmosColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_cosmos(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return cosmosSprite(coord, in.colour);
+}
+
+vertex PointOut vs_scene_galaxy(uint vid [[vertex_id]], constant Uniforms& u [[buffer(0)]])
+{
+    float4 p = galaxyPosition(float(vid), u);
+    PointOut out;
+    out.position = float4(p.x, p.y, 0.0, 1.0);
+    out.size = p.w;
+    out.colour = galaxyColour(float(vid), u) * p.z;
+    return out;
+}
+
+fragment float4 fs_scene_galaxy(PointOut in [[stage_in]], float2 coord [[point_coord]])
+{
+    return galaxySprite(coord, in.colour);
 }
 
 fragment float4 fs_frame(VertexOut in [[stage_in]], constant Uniforms& u [[buffer(0)]],

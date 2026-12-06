@@ -11,10 +11,10 @@
 namespace fotosynth
 {
     /// The groups the scene menu is divided into, in the order they are shown.
-    enum class SceneGroup { flow, geometry, tunnels, hypnotic, landscapes, swarms, signal };
+    enum class SceneGroup { flow, geometry, tunnels, hypnotic, fractals, architecture, escher, landscapes, cosmos, signal };
 
     inline constexpr const char* const sceneGroupNames[] = {
-        "Flow", "Geometry", "Tunnels", "Hypnotic", "Landscapes", "Swarms", "Signal",
+        "Flow", "Geometry", "Tunnels", "Hypnotic", "Fractals", "Fractal architecture", "After Escher", "Landscapes", "Cosmos", "Signal",
     };
     inline constexpr int numSceneGroups = (int) (sizeof(sceneGroupNames) / sizeof(sceneGroupNames[0]));
 
@@ -37,7 +37,7 @@ namespace fotosynth
         { "Conduit",     "fs_scene_conduit",     nullptr,                0,      false, SceneGroup::tunnels },
         { "Resonance",   "fs_scene_resonance",   nullptr,                0,      false, SceneGroup::geometry },
         { "Spectra",     "fs_scene_spectra",     nullptr,                0,      true,  SceneGroup::signal },
-        { "Murmuration", "fs_scene_murmuration", "vs_scene_murmuration", 200000, false, SceneGroup::swarms },
+        { "Murmuration", "fs_scene_murmuration", "vs_scene_murmuration", 200000, false, SceneGroup::cosmos },
         { "Curtain",     "fs_scene_curtain",     nullptr,                0,      false, SceneGroup::flow },
         { "Facet",       "fs_scene_facet",       nullptr,                0,      false, SceneGroup::geometry },
         { "Dunes",       "fs_scene_dunes",       nullptr,                0,      false, SceneGroup::landscapes },
@@ -49,6 +49,22 @@ namespace fotosynth
         { "Hive",        "fs_scene_hive",        nullptr,                0,      false, SceneGroup::hypnotic },
         { "Labyrinth",   "fs_scene_labyrinth",   nullptr,                0,      false, SceneGroup::hypnotic },
         { "Horizon",     "fs_scene_horizon",     nullptr,                0,      false, SceneGroup::landscapes },
+        { "Mandelbrot",  "fs_scene_mandelbrot",  nullptr,                0,      false, SceneGroup::fractals },
+        { "Julia",       "fs_scene_julia",       nullptr,                0,      false, SceneGroup::fractals },
+        { "Burning Ship", "fs_scene_burningship", nullptr,               0,      false, SceneGroup::fractals },
+        { "Newton",      "fs_scene_newton",      nullptr,                0,      false, SceneGroup::fractals },
+        { "Magnet",      "fs_scene_magnet",      nullptr,                0,      false, SceneGroup::fractals },
+        { "Multibrot",   "fs_scene_multibrot",   nullptr,                0,      false, SceneGroup::fractals },
+        { "Mandelbulb",  "fs_scene_mandelbulb",  nullptr,                0,      false, SceneGroup::fractals },
+        { "Mandelbox",   "fs_scene_mandelbox",   nullptr,                0,      false, SceneGroup::fractals },
+        { "Sponge",      "fs_scene_sponge",      nullptr,                0,      false, SceneGroup::architecture },
+        { "Pyramid",     "fs_scene_pyramid",     nullptr,                0,      false, SceneGroup::architecture },
+        { "Gates",       "fs_scene_gates",       nullptr,                0,      false, SceneGroup::architecture },
+        { "Gallery",     "fs_scene_gallery",     nullptr,                0,      false, SceneGroup::escher },
+        { "Limit",       "fs_scene_limit",       nullptr,                0,      false, SceneGroup::escher },
+        { "Tessellate",  "fs_scene_tessellate",  nullptr,                0,      false, SceneGroup::escher },
+        { "Cosmos",      "fs_scene_cosmos",      "vs_scene_cosmos",      180000, false, SceneGroup::cosmos },
+        { "Galaxy",      "fs_scene_galaxy",      "vs_scene_galaxy",      120000, false, SceneGroup::cosmos },
     };
 
     inline constexpr int numScenes = (int) (sizeof(scenes) / sizeof(scenes[0]));
