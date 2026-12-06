@@ -7,6 +7,7 @@
 
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
+#include "UI/Look.h"
 
 
 namespace fotosynth
@@ -20,7 +21,6 @@ namespace fotosynth
 
         void paint(juce::Graphics&) override;
         void resized() override;
-        void mouseUp(const juce::MouseEvent&) override;
 
     private:
         /// The corner grip that resizes the window.
@@ -48,6 +48,17 @@ namespace fotosynth
 
             /// Called a few times a second to keep the preset row up to date.
             void refresh();
+
+            /// The bar across the top of the window: the name, the presets and
+            /// the recording buttons. It belongs to this strip, which owns its
+            /// controls, but the editor places it and it stays when the strip is hidden.
+            struct Header final : public juce::Component
+            {
+                std::function<void()> onResized;
+                void resized() override { if (onResized) onResized(); }
+                void paint(juce::Graphics&) override;
+            };
+            Header header;
 
             /// Set by the editor where an output window is available.
             std::function<void()> onOutputClicked;
@@ -80,6 +91,7 @@ namespace fotosynth
                 std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
             };
 
+            void layoutHeader();
             void rebuildPresetMenu();
             void showCurrentPreset();
             void beginNaming();
@@ -94,6 +106,7 @@ namespace fotosynth
             juce::TextEditor nameEditor;
             juce::TextButton saveButton { "Save" }, deleteButton { "Delete" };
             juce::TextButton randomizeButton { "Randomize" }, backButton { "Back" }, outputButton { "Output" };
+            juce::TextButton previousButton { "<" }, nextButton { ">" };
             juce::TextButton recordButton { "Record" }, showButton { "Show" };
             juce::String lastRecordingMessage;
             juce::StringArray menuNames;
@@ -143,15 +156,18 @@ namespace fotosynth
         juce::Rectangle<int> analysisArea() const;
         juce::Rectangle<int> controlsArea() const;
         juce::Rectangle<int> settingsArea() const;
-        juce::Rectangle<int> toggleArea(int index) const;
+        juce::Rectangle<int> headerArea() const;
+        void showStrips();
         juce::Rectangle<int> pictureArea() const;
 
-        static constexpr int statusHeight = 24;
-        static constexpr int analysisHeight = 84;
-        static constexpr int controlsHeight = 92;
-        static constexpr int settingsHeight = 108;
+        static constexpr int headerHeight = 46;
+        static constexpr int statusHeight = 30;
+        static constexpr int analysisHeight = 92;
+        static constexpr int controlsHeight = 68;
+        static constexpr int settingsHeight = 122;
 
         FotosynthProcessor& fotosynth;
+        Look look; ///< declared before the controls, so it outlives them
 
        #if JUCE_MAC
         void* nativeView = nullptr; ///< the engine's view for this window
@@ -161,6 +177,8 @@ namespace fotosynth
         ResizeGrip resizeGrip { *this };
         ControlsStrip controls;
         SettingsStrip settings;
+        juce::TextButton controlsToggle { "Controls" }, settingsToggle { "Settings" }, analysisToggle { "Analysis" };
+        juce::TooltipWindow tooltips { this, 600 };
 
         int shownBounceMessage = 0;      ///< the number of the last export message seen
         bool newestMessageIsBounce = false;

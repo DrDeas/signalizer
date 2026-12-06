@@ -84,7 +84,7 @@ namespace fotosynth
 
         /// Editor size, kept here so it survives closing the window and is
         /// saved with the session.
-        std::atomic<int> editorWidth { 1040 }, editorHeight { 706 };
+        std::atomic<int> editorWidth { 1040 }, editorHeight { 729 };
         std::atomic<bool> showAnalysis { false };
         std::atomic<bool> showControls { true };
 

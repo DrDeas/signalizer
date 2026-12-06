@@ -7,21 +7,50 @@
 #include "Parameters.h"
 #include "Recording/RecordingSettings.h"
 #include "Render/Frames.h"
+#include "Render/Palettes.h"
 
 namespace fotosynth
 {
     namespace
     {
         constexpr int timerHz = 30;
-        const juce::Colour panelColour { 0xff11121a };
-        const juce::Colour trackColour { 0xff23252f };
-        const juce::Colour textColour { 0xc0ffffff };
+        const juce::Colour panelColour = colours::panel;
+        const juce::Colour trackColour = colours::surface;
+        const juce::Colour textColour = colours::text;
+
+        /// "1:07" for a length in seconds.
+        juce::String clockText(double seconds)
+        {
+            const int total = (int) seconds;
+            return juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2);
+        }
+
+        /// A caption above a control: small capitals, dimmed.
+        void styleCaption(juce::Label& label, const juce::String& text)
+        {
+            label.setText(text.toUpperCase(), juce::dontSendNotification);
+            label.setFont(Look::captionFont());
+            label.setBorderSize(juce::BorderSize<int>(0, 1, 0, 0));
+            label.setColour(juce::Label::textColourId, colours::textDim);
+            label.setJustificationType(juce::Justification::centredLeft);
+            label.setInterceptsMouseClicks(false, false);
+        }
+
+        /// A line of ordinary text.
+        void styleNote(juce::Label& label, juce::Colour colour)
+        {
+            label.setFont(Look::bodyFont(12.0f));
+            label.setBorderSize(juce::BorderSize<int>(0, 1, 0, 0));
+            label.setColour(juce::Label::textColourId, colour);
+            label.setJustificationType(juce::Justification::centredLeft);
+            label.setInterceptsMouseClicks(false, false);
+        }
     }
 
     FotosynthEditor::FotosynthEditor(FotosynthProcessor& p)
         : AudioProcessorEditor(&p), fotosynth(p), controls(p.parameters, p.presets), settings(p.parameters, p)
     {
-
+        setLookAndFeel(&look);
         setOpaque(true);
 
        #if JUCE_MAC
@@ -105,8 +134,9 @@ namespace fotosynth
 
         // Never larger than the screen, less some room for the host's own
         // window header: a window whose corner is off screen cannot be resized.
-        const int minWidth = 900, minHeight = 270 + statusHeight + analysisHeight + controlsHeight + settingsHeight;
-        int maxWidth = 7680, maxHeight = 4320 + statusHeight + analysisHeight + controlsHeight + settingsHeight;
+        const int chrome = headerHeight + statusHeight + analysisHeight + controlsHeight + settingsHeight;
+        const int minWidth = 900, minHeight = 270 + chrome;
+        int maxWidth = 7680, maxHeight = 4320 + chrome;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
             const auto screen = display->userBounds.toNearestInt();
@@ -116,9 +146,31 @@ namespace fotosynth
 
         // Resizable, but with our own corner grip in place of JUCE's (see ResizeGrip).
         setResizable(true, false);
-        addAndMakeVisible(resizeGrip);
+        addAndMakeVisible(controls.header);
         addChildComponent(controls);
         addChildComponent(settings);
+
+        // The footer's three switches show and hide the strips.
+        const auto setUpToggle = [this](juce::TextButton& button, std::atomic<bool>& shown, const char* tip)
+        {
+            button.setClickingTogglesState(true);
+            button.setToggleState(shown.load(), juce::dontSendNotification);
+            button.setColour(juce::TextButton::buttonColourId, colours::panel);
+            button.setColour(juce::TextButton::buttonOnColourId, colours::surfaceLit);
+            button.setColour(juce::TextButton::textColourOffId, colours::textDim);
+            button.setColour(juce::TextButton::textColourOnId, colours::accent);
+            button.setTooltip(tip);
+            button.onClick = [this, &button, &shown]
+            {
+                shown.store(button.getToggleState());
+                showStrips();
+            };
+            addAndMakeVisible(button);
+        };
+        setUpToggle(controlsToggle, fotosynth.showControls, "The scene, the palette and the sliders that shape the look.");
+        setUpToggle(settingsToggle, fotosynth.showSettings, "The picture's shape, recording and export, auto-change and the flash guard.");
+        setUpToggle(analysisToggle, fotosynth.showAnalysis, "What Fotosynth hears: band levels, kicks, accents and the host's beat.");
+        addAndMakeVisible(resizeGrip);
         setResizeLimits(minWidth, minHeight, maxWidth, maxHeight);
         setSize(juce::jlimit(minWidth, maxWidth, savedWidth), juce::jlimit(minHeight, maxHeight, savedHeight));
         sizeIsLive = true;
@@ -128,6 +180,7 @@ namespace fotosynth
     FotosynthEditor::~FotosynthEditor()
     {
         stopTimer();
+        setLookAndFeel(nullptr);
        #if JUCE_MAC
         // Detach this window's view. The engine, and the output window if it
         // is open, carry on without it.
@@ -143,18 +196,33 @@ namespace fotosynth
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
-            label.setText(text, juce::dontSendNotification);
-            label.setFont(juce::FontOptions(11.0f));
-            label.setColour(juce::Label::textColourId, textColour);
-            label.setJustificationType(juce::Justification::centredLeft);
-            label.setInterceptsMouseClicks(false, false);
+            styleCaption(label, text);
             addAndMakeVisible(label);
         };
 
         // The preset row.
-        styleLabel(presetLabel, "Preset");
-        styleLabel(messageLabel, {});
-        messageLabel.setColour(juce::Label::textColourId, juce::Colour(0xfff0a04a));
+        styleNote(messageLabel, colours::notice);
+        header.addAndMakeVisible(messageLabel);
+        header.onResized = [this] { layoutHeader(); };
+
+        previousButton.setTooltip("The preset before this one.");
+        previousButton.onClick = [this]
+        {
+            presets.loadPrevious();
+            shownText.clear();
+            showCurrentPreset();
+        };
+        nextButton.setTooltip("The next preset.");
+        nextButton.onClick = [this]
+        {
+            presets.loadNext();
+            shownText.clear();
+            showCurrentPreset();
+        };
+        header.addAndMakeVisible(previousButton);
+        header.addAndMakeVisible(nextButton);
+        saveButton.setTooltip("Saves the current look as a preset of your own.");
+        deleteButton.setTooltip("Deletes this preset. Only your own presets can be deleted.");
 
         presetBox.setTextWhenNothingSelected("No preset");
         presetBox.onChange = [this]
@@ -163,13 +231,13 @@ namespace fotosynth
             if (juce::isPositiveAndBelow(index, menuNames.size()) && presets.load(menuNames[index]))
                 showCurrentPreset();
         };
-        addAndMakeVisible(presetBox);
+        header.addAndMakeVisible(presetBox);
 
-        nameEditor.setTextToShowWhenEmpty("Name this look, then press Return", textColour.withAlpha(0.5f));
+        nameEditor.setTextToShowWhenEmpty("Name this look, then press Return", colours::textDim);
         nameEditor.onReturnKey = [this] { endNaming(true); };
         nameEditor.onEscapeKey = [this] { endNaming(false); };
         nameEditor.onFocusLost = [this] { endNaming(false); };
-        addChildComponent(nameEditor);
+        header.addChildComponent(nameEditor);
 
         randomizeButton.setTooltip("A fresh scene, palette and settings.");
         randomizeButton.onClick = [this]
@@ -206,16 +274,16 @@ namespace fotosynth
             if (onShowRecording)
                 onShowRecording();
         };
-        addAndMakeVisible(randomizeButton);
-        addAndMakeVisible(backButton);
-        addChildComponent(outputButton);
-        addChildComponent(recordButton);
-        addChildComponent(showButton);
+        header.addAndMakeVisible(randomizeButton);
+        header.addAndMakeVisible(backButton);
+        header.addChildComponent(outputButton);
+        header.addChildComponent(recordButton);
+        header.addChildComponent(showButton);
 
         saveButton.onClick = [this] { nameEditor.isVisible() ? endNaming(true) : beginNaming(); };
         deleteButton.onClick = [this] { deleteClicked(); };
-        addAndMakeVisible(saveButton);
-        addAndMakeVisible(deleteButton);
+        header.addAndMakeVisible(saveButton);
+        header.addAndMakeVisible(deleteButton);
 
         // The sliders and menus.
         const std::pair<const char*, const char*> sliders[] = {
@@ -229,11 +297,21 @@ namespace fotosynth
             styleLabel(knob->label, name);
             knob->slider.setSliderStyle(juce::Slider::LinearBar);
             knob->slider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
-            knob->slider.setColour(juce::Slider::trackColourId, juce::Colour(0xff3fb6a8));
-            knob->slider.setColour(juce::Slider::backgroundColourId, trackColour);
             knob->slider.setDoubleClickReturnValue(true, parameters.getParameter(id)->convertFrom0to1(parameters.getParameter(id)->getDefaultValue()));
             addAndMakeVisible(knob->slider);
             knob->attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(parameters, id, knob->slider);
+
+            // The value written on the bar: a percentage, or for Symmetry the name of the fold.
+            if (juce::String(id) == ParamID::symmetry)
+                knob->slider.textFromValueFunction = [](double value)
+                {
+                    const int n = juce::roundToInt(value);
+                    return n <= 0 ? juce::String("Off") : n == 1 ? juce::String("Mirror") : n == 2 ? juce::String("Quad")
+                                                                                         : juce::String(n) + " way";
+                };
+            else
+                knob->slider.textFromValueFunction = [](double value) { return juce::String(juce::roundToInt(value * 100.0)); };
+            knob->slider.updateText();
         }
 
         const auto setUpMenu = [this, &parameters, &styleLabel](Menu& menu, const char* id, const char* name)
@@ -246,6 +324,7 @@ namespace fotosynth
         };
         setUpMenu(sceneMenu, ParamID::scene, "Scene");
         setUpMenu(paletteMenu, ParamID::palette, "Palette");
+        paletteMenu.box.onChange = [this] { repaint(); }; // the colour chips beside its caption
 
         rebuildPresetMenu();
         refresh();
@@ -356,9 +435,8 @@ namespace fotosynth
             const auto recording = recordingState();
             if (recording.active)
             {
-                const int total = (int) recording.seconds;
-                recordButton.setButtonText("Stop " + juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2));
-                recordButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffb3261e));
+                recordButton.setButtonText("Stop  " + clockText(recording.seconds));
+                recordButton.setColour(juce::TextButton::buttonColourId, colours::alert);
             }
             else
             {
@@ -377,7 +455,7 @@ namespace fotosynth
             if (show != showButton.isVisible())
             {
                 showButton.setVisible(show);
-                resized();
+                layoutHeader();
             }
         }
         if (deleteArmedTicks > 0 && --deleteArmedTicks == 0)
@@ -386,54 +464,99 @@ namespace fotosynth
             messageLabel.setText({}, juce::dontSendNotification);
     }
 
+    void FotosynthEditor::ControlsStrip::Header::paint(juce::Graphics& g)
+    {
+        g.fillAll(colours::panel);
+        g.setColour(colours::outline);
+        g.fillRect(getLocalBounds().removeFromBottom(1));
+
+        // The name, with a small mark in the accent colour.
+        auto name = getLocalBounds().reduced(14, 0).removeFromLeft(124);
+        const auto mark = name.removeFromLeft(14).toFloat().withSizeKeepingCentre(9.0f, 9.0f);
+        g.setColour(colours::accent);
+        g.fillEllipse(mark);
+        g.setColour(colours::panel);
+        g.fillEllipse(mark.reduced(2.6f).translated(1.4f, -1.4f));
+        g.setColour(colours::text);
+        g.setFont(juce::Font(juce::FontOptions(13.0f, juce::Font::bold)).withExtraKerningFactor(0.16f));
+        g.drawText("FOTOSYNTH", name.withTrimmedLeft(6), juce::Justification::centredLeft, false);
+    }
+
+    void FotosynthEditor::ControlsStrip::layoutHeader()
+    {
+        auto row = header.getLocalBounds().reduced(14, 0).withSizeKeepingCentre(header.getWidth() - 28, 26);
+        row.removeFromLeft(124 + 10); // the name
+
+        previousButton.setBounds(row.removeFromLeft(26));
+        row.removeFromLeft(4);
+        const auto nameArea = row.removeFromLeft(juce::jlimit(150, 240, header.getWidth() / 5));
+        presetBox.setBounds(nameArea);
+        nameEditor.setBounds(nameArea);
+        row.removeFromLeft(4);
+        nextButton.setBounds(row.removeFromLeft(26));
+        row.removeFromLeft(10);
+        saveButton.setBounds(row.removeFromLeft(52));
+        row.removeFromLeft(4);
+        deleteButton.setBounds(row.removeFromLeft(58));
+        row.removeFromLeft(14);
+        randomizeButton.setBounds(row.removeFromLeft(88));
+        row.removeFromLeft(4);
+        backButton.setBounds(row.removeFromLeft(50));
+
+        if (outputButton.isVisible())
+        {
+            outputButton.setBounds(row.removeFromRight(66));
+            row.removeFromRight(4);
+        }
+        if (recordButton.isVisible())
+        {
+            recordButton.setBounds(row.removeFromRight(92));
+            row.removeFromRight(4);
+        }
+        if (showButton.isVisible())
+            showButton.setBounds(row.removeFromRight(52));
+        messageLabel.setBounds(row.reduced(10, 0));
+    }
+
     void FotosynthEditor::ControlsStrip::paint(juce::Graphics& g)
     {
-        g.fillAll(juce::Colour(0xff0b0c12));
+        g.fillAll(colours::panel);
+        g.setColour(colours::outline);
+        g.fillRect(getLocalBounds().removeFromTop(1));
+
+        // The chosen palette's five colours, beside its caption.
+        const int index = juce::jlimit(0, numPalettes - 1, paletteMenu.box.getSelectedId() - 1);
+        auto chips = paletteMenu.label.getBounds().withTrimmedLeft(paletteMenu.label.getWidth() - 5 * 11).toFloat();
+        for (const unsigned int colour : palettes[index].colours)
+        {
+            const auto chip = chips.removeFromLeft(11.0f).withSizeKeepingCentre(8.0f, 8.0f);
+            g.setColour(juce::Colour(0xff000000u | colour));
+            g.fillRoundedRectangle(chip, 2.0f);
+            g.setColour(colours::outline);
+            g.drawRoundedRectangle(chip, 2.0f, 0.8f);
+        }
     }
 
     void FotosynthEditor::ControlsStrip::resized()
     {
-        auto area = getLocalBounds().reduced(10, 8);
+        auto area = getLocalBounds().reduced(14, 0).withTrimmedTop(11).withTrimmedBottom(12);
 
-        auto presetRow = area.removeFromTop(24);
-        area.removeFromTop(10);
-        presetLabel.setBounds(presetRow.removeFromLeft(46));
-        const auto nameArea = presetRow.removeFromLeft(juce::jmin(200, presetRow.getWidth() / 5));
-        presetBox.setBounds(nameArea);
-        nameEditor.setBounds(nameArea);
-        presetRow.removeFromLeft(8);
-        saveButton.setBounds(presetRow.removeFromLeft(56));
-        presetRow.removeFromLeft(6);
-        deleteButton.setBounds(presetRow.removeFromLeft(62));
-        presetRow.removeFromLeft(14);
-        randomizeButton.setBounds(presetRow.removeFromLeft(88));
-        presetRow.removeFromLeft(6);
-        backButton.setBounds(presetRow.removeFromLeft(52));
-        outputButton.setBounds(presetRow.removeFromRight(66));
-        presetRow.removeFromRight(6);
-        recordButton.setBounds(presetRow.removeFromRight(84));
-        if (showButton.isVisible())
-        {
-            presetRow.removeFromRight(4);
-            showButton.setBounds(presetRow.removeFromRight(50));
-        }
-        messageLabel.setBounds(presetRow.reduced(10, 0));
-
-        const int columns = knobs.size() + 2;
+        // The two menus are a little wider than the sliders between them.
         constexpr int gap = 10;
-        const int columnWidth = (area.getWidth() - gap * (columns - 1)) / columns;
+        const int units = knobs.size() * 4 + 2 * 5;
+        const int unit = (area.getWidth() - gap * (knobs.size() + 1)) / units;
 
-        const auto place = [&area, columnWidth](juce::Label& label, juce::Component& control)
+        const auto place = [&area](int width, juce::Label& label, juce::Component& control)
         {
-            auto column = area.removeFromLeft(columnWidth);
+            auto column = area.removeFromLeft(width);
             area.removeFromLeft(gap);
-            label.setBounds(column.removeFromTop(16));
-            control.setBounds(column.removeFromBottom(22));
+            label.setBounds(column.removeFromTop(15));
+            control.setBounds(column.removeFromBottom(24));
         };
-        place(sceneMenu.label, sceneMenu.box);
+        place(unit * 5, sceneMenu.label, sceneMenu.box);
         for (auto* knob : knobs)
-            place(knob->label, knob->slider);
-        place(paletteMenu.label, paletteMenu.box);
+            place(unit * 4, knob->label, knob->slider);
+        place(area.getWidth(), paletteMenu.label, paletteMenu.box);
     }
 
     FotosynthEditor::SettingsStrip::SettingsStrip(juce::AudioProcessorValueTreeState& parameters, FotosynthProcessor& processor)
@@ -441,19 +564,16 @@ namespace fotosynth
     {
         const auto styleLabel = [this](juce::Label& label, const juce::String& text)
         {
-            label.setText(text, juce::dontSendNotification);
-            label.setFont(juce::FontOptions(11.0f));
-            label.setColour(juce::Label::textColourId, textColour);
-            label.setJustificationType(juce::Justification::centredLeft);
-            label.setInterceptsMouseClicks(false, false);
+            styleCaption(label, text);
             addAndMakeVisible(label);
         };
         styleLabel(frameLabel, "Frame");
         styleLabel(sizeLabel, "Recording size");
         styleLabel(rateLabel, "Frame rate");
         styleLabel(qualityLabel, "Recording quality");
-        styleLabel(estimateLabel, {});
-        estimateLabel.setColour(juce::Label::textColourId, textColour.withAlpha(0.7f));
+        styleNote(estimateLabel, colours::textDim);
+        estimateLabel.setJustificationType(juce::Justification::centredRight);
+        addAndMakeVisible(estimateLabel);
 
         if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(ParamID::frame)))
             frameBox.addItemList(choice->choices, 1);
@@ -498,8 +618,7 @@ namespace fotosynth
         qualitySlider.setSliderStyle(juce::Slider::LinearBar);
         qualitySlider.setTextBoxStyle(juce::Slider::NoTextBox, true, 0, 0);
         qualitySlider.setRange(0.0, 1.0);
-        qualitySlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff3fb6a8));
-        qualitySlider.setColour(juce::Slider::backgroundColourId, trackColour);
+        qualitySlider.textFromValueFunction = [](double value) { return juce::String(juce::roundToInt(value * 100.0)); };
         qualitySlider.setDoubleClickReturnValue(true, defaultRecordQuality);
         qualitySlider.setValue(owner.recordQuality.load(), juce::dontSendNotification);
         qualitySlider.setTooltip("Left for smaller files, right for a cleaner picture. Double-click for the standard setting.");
@@ -511,7 +630,6 @@ namespace fotosynth
         addAndMakeVisible(qualitySlider);
 
         flashGuardButton.setTooltip("Limits flashes to three a second. Lowers the risk for photosensitive viewers; not a guarantee.");
-        flashGuardButton.setColour(juce::ToggleButton::textColourId, textColour);
         addAndMakeVisible(flashGuardButton);
         flashGuardAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(parameters, ParamID::flashGuard, flashGuardButton);
 
@@ -532,8 +650,9 @@ namespace fotosynth
         // Auto-change: a new look every so many bars.
         styleLabel(changeLabel, "Auto-change");
         styleLabel(changeModeLabel, "Change to");
-        styleLabel(changeNote, "On the downbeat while the host plays; by the clock otherwise.");
-        changeNote.setColour(juce::Label::textColourId, textColour.withAlpha(0.55f));
+        styleNote(changeNote, colours::textDim);
+        changeNote.setText("On the downbeat while the host plays; by the clock otherwise.", juce::dontSendNotification);
+        addAndMakeVisible(changeNote);
 
         changeBox.addItem("Off", 1);
         for (int i = 1; i < FotosynthProcessor::numAutoChangeChoices; ++i)
@@ -620,14 +739,13 @@ namespace fotosynth
         const auto bounce = owner.bounceStatus();
         if (bounce.active)
         {
-            const int total = (int) bounce.seconds;
-            exportButton.setButtonText("Exporting " + juce::String(total / 60) + ":" + juce::String(total % 60).paddedLeft('0', 2));
-            exportButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xffb3261e));
+            exportButton.setButtonText("Exporting  " + clockText(bounce.seconds));
+            exportButton.setColour(juce::TextButton::buttonColourId, colours::alert);
         }
         else if (bounce.armed)
         {
             exportButton.setButtonText("Armed: bounce now");
-            exportButton.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff9a6a00));
+            exportButton.setColour(juce::TextButton::buttonColourId, colours::notice.darker(0.45f));
         }
         else
         {
@@ -638,54 +756,57 @@ namespace fotosynth
 
     void FotosynthEditor::SettingsStrip::paint(juce::Graphics& g)
     {
-        g.fillAll(juce::Colour(0xff0b0c12));
-        g.setColour(trackColour);
+        g.fillAll(colours::panel);
+        g.setColour(colours::outline);
         g.fillRect(getLocalBounds().removeFromTop(1));
+        // A faint line between the picture and recording row and the row below it.
+        g.setColour(colours::outline.withAlpha(0.5f));
+        g.fillRect(getLocalBounds().reduced(14, 0).withY(getHeight() / 2).withHeight(1));
     }
 
     void FotosynthEditor::SettingsStrip::resized()
     {
-        auto area = getLocalBounds().reduced(10, 8);
-        constexpr int gap = 12;
+        auto area = getLocalBounds().reduced(14, 0).withTrimmedTop(11).withTrimmedBottom(12);
+        constexpr int gap = 10;
+        const int rowHeight = 39;
 
         const auto column = [](juce::Rectangle<int>& row, int width, juce::Label& label, juce::Component& control)
         {
             auto c = row.removeFromLeft(width);
             row.removeFromLeft(gap);
-            label.setBounds(c.removeFromTop(16));
-            control.setBounds(c.removeFromBottom(22));
+            label.setBounds(c.removeFromTop(15));
+            control.setBounds(c.removeFromBottom(24));
         };
 
         // First row: the frame and the recording.
-        auto top = area.removeFromTop(42);
-        area.removeFromTop(8);
-        column(top, 100, frameLabel, frameBox);
+        auto top = area.removeFromTop(rowHeight);
+        column(top, 110, frameLabel, frameBox);
         if (customAspectEditor.isVisible())
         {
-            customAspectEditor.setBounds(top.removeFromLeft(64).removeFromBottom(22));
+            customAspectEditor.setBounds(top.removeFromLeft(64).removeFromBottom(24));
             top.removeFromLeft(gap);
         }
-        column(top, 100, sizeLabel, sizeBox);
-        column(top, 84, rateLabel, rateBox);
+        column(top, 110, sizeLabel, sizeBox);
+        column(top, 90, rateLabel, rateBox);
 
-        // Quality takes what is left: the slider under its label, the estimate beside the label.
-        auto heading = top.removeFromTop(16);
-        qualityLabel.setBounds(heading.removeFromLeft(104));
+        // Quality takes what is left: the slider under its caption, the estimate at the caption's right.
+        auto heading = top.removeFromTop(15);
+        qualityLabel.setBounds(heading.removeFromLeft(130));
         estimateLabel.setBounds(heading);
-        qualitySlider.setBounds(top.removeFromBottom(22));
+        qualitySlider.setBounds(top.removeFromBottom(24));
 
-        // Second row: auto-change, and the flash guard at the far right.
-        auto bottom = area.removeFromTop(42);
-        column(bottom, 130, changeLabel, changeBox);
-        column(bottom, 160, changeModeLabel, changeModeBox);
-        flashGuardButton.setBounds(bottom.removeFromRight(112).removeFromBottom(22));
+        // Second row: auto-change, then export and the flash guard at the right.
+        auto bottom = area.removeFromBottom(rowHeight);
+        column(bottom, 150, changeLabel, changeBox);
+        column(bottom, 170, changeModeLabel, changeModeBox);
+        flashGuardButton.setBounds(bottom.removeFromRight(116).removeFromBottom(24));
         bottom.removeFromRight(gap);
         if (exportButton.isVisible())
         {
-            exportButton.setBounds(bottom.removeFromRight(150).removeFromBottom(22));
+            exportButton.setBounds(bottom.removeFromRight(150).removeFromBottom(24));
             bottom.removeFromRight(gap);
         }
-        changeNote.setBounds(bottom.removeFromBottom(22));
+        changeNote.setBounds(bottom.removeFromBottom(24));
     }
 
     FotosynthEditor::ResizeGrip::ResizeGrip(FotosynthEditor& e) : editor(e)
@@ -753,24 +874,21 @@ namespace fotosynth
             .removeFromBottom(controlsHeight);
     }
 
-    juce::Rectangle<int> FotosynthEditor::pictureArea() const
+    juce::Rectangle<int> FotosynthEditor::headerArea() const
     {
-        return getLocalBounds().withTrimmedBottom(statusHeight + analysisArea().getHeight()
-                                                  + settingsArea().getHeight() + controlsArea().getHeight());
+        return getLocalBounds().removeFromTop(headerHeight);
     }
 
-    /// The clickable words at the right of the status line: 0 controls, 1 settings, 2 analysis.
-    juce::Rectangle<int> FotosynthEditor::toggleArea(int index) const
+    juce::Rectangle<int> FotosynthEditor::pictureArea() const
     {
-        auto area = statusArea().withTrimmedRight(statusHeight + 4);
-        const auto analysis = area.removeFromRight(62);
-        const auto settingsToggle = area.removeFromRight(62);
-        const auto controlsToggle = area.removeFromRight(62);
-        return index == 0 ? controlsToggle : index == 1 ? settingsToggle : analysis;
+        return getLocalBounds().withTrimmedTop(headerHeight)
+                               .withTrimmedBottom(statusHeight + analysisArea().getHeight()
+                                                  + settingsArea().getHeight() + controlsArea().getHeight());
     }
 
     void FotosynthEditor::layoutPicture()
     {
+        controls.header.setBounds(headerArea());
         controls.setVisible(fotosynth.showControls.load());
         controls.setBounds(controlsArea());
         settings.setVisible(fotosynth.showSettings.load());
@@ -780,38 +898,38 @@ namespace fotosynth
        #endif
     }
 
+    /// After a strip is shown or hidden.
+    void FotosynthEditor::showStrips()
+    {
+        layoutPicture();
+        if (fotosynth.showControls.load())
+            controls.refresh();
+        repaint();
+    }
+
     void FotosynthEditor::resized()
     {
         layoutPicture();
-        resizeGrip.setBounds(getLocalBounds().removeFromBottom(statusHeight).removeFromRight(statusHeight));
+
+        // The footer: the three switches at the right, clear of the resize corner.
+        auto footer = statusArea();
+        resizeGrip.setBounds(footer.removeFromRight(statusHeight));
+        footer = footer.withSizeKeepingCentre(footer.getWidth(), 22);
+        analysisToggle.setBounds(footer.removeFromRight(72));
+        footer.removeFromRight(4);
+        settingsToggle.setBounds(footer.removeFromRight(72));
+        footer.removeFromRight(4);
+        controlsToggle.setBounds(footer.removeFromRight(72));
+
         if (! sizeIsLive)
             return;
         fotosynth.editorWidth.store(getWidth());
         fotosynth.editorHeight.store(getHeight());
     }
 
-    void FotosynthEditor::mouseUp(const juce::MouseEvent& event)
-    {
-        // The words at the right of the status line show or hide each strip.
-        std::atomic<bool>* toggled = nullptr;
-        if (toggleArea(0).contains(event.getPosition()))
-            toggled = &fotosynth.showControls;
-        else if (toggleArea(1).contains(event.getPosition()))
-            toggled = &fotosynth.showSettings;
-        else if (toggleArea(2).contains(event.getPosition()))
-            toggled = &fotosynth.showAnalysis;
-
-        if (toggled != nullptr)
-        {
-            toggled->store(! toggled->load());
-            layoutPicture();
-            repaint();
-        }
-    }
-
     void FotosynthEditor::paint(juce::Graphics& g)
     {
-        g.fillAll(juce::Colour(0xff07070c));
+        g.fillAll(colours::background);
 
         bool showFallback = true;
        #if JUCE_MAC
@@ -819,8 +937,8 @@ namespace fotosynth
        #endif
         if (showFallback)
         {
-            g.setColour(juce::Colours::white.withAlpha(0.7f));
-            g.setFont(juce::FontOptions(15.0f));
+            g.setColour(colours::textDim);
+            g.setFont(Look::bodyFont(14.0f));
             g.drawFittedText(rendererNote, pictureArea().reduced(20), juce::Justification::centred, 3);
         }
 
@@ -828,22 +946,13 @@ namespace fotosynth
             paintAnalysis(g, analysis);
 
         const auto status = statusArea();
-        g.setColour(panelColour);
+        g.setColour(colours::panel);
         g.fillRect(status);
-        g.setColour(textColour);
-        g.setFont(juce::FontOptions(12.0f));
-        // Two toggles sit at the right, clear of the resize corner; lit when their strip is open.
-        const auto toggle = [this, &g](int index, const char* word, bool open)
-        {
-            g.setColour(open ? juce::Colour(0xfff0a04a) : textColour.withAlpha(0.55f));
-            g.drawText(word, toggleArea(index), juce::Justification::centred);
-        };
-        toggle(0, "controls", fotosynth.showControls.load());
-        toggle(1, "settings", fotosynth.showSettings.load());
-        toggle(2, "analysis", fotosynth.showAnalysis.load());
-        g.setColour(textColour);
-        const auto textArea = status.withTrimmedLeft(8).withRight(toggleArea(0).getX() - 8);
-        g.drawText(statusText, textArea, juce::Justification::centredLeft, true);
+        g.setColour(colours::outline);
+        g.fillRect(status.withHeight(1));
+        g.setColour(colours::textDim);
+        g.setFont(Look::bodyFont(11.5f));
+        g.drawText(statusText, status.withTrimmedLeft(14).withRight(controlsToggle.getX() - 10), juce::Justification::centredLeft, true);
     }
 
     void FotosynthEditor::paintAnalysis(juce::Graphics& g, juce::Rectangle<int> area)
@@ -851,68 +960,91 @@ namespace fotosynth
         const auto& snapshot = fotosynth.snapshot;
         const auto relaxed = std::memory_order_relaxed;
 
-        g.setColour(juce::Colour(0xff0b0c12));
+        g.setColour(colours::panel);
         g.fillRect(area);
-        g.setFont(juce::FontOptions(11.0f));
+        g.setColour(colours::outline);
+        g.fillRect(area.withHeight(1));
 
-        auto content = area.reduced(10, 8);
+        auto content = area.reduced(14, 0).withTrimmedTop(11).withTrimmedBottom(11);
         const int rowHeight = content.getHeight() / 4;
 
-        // Left half: one meter per row.
-        auto meters = content.removeFromLeft(content.getWidth() / 2).withTrimmedRight(16);
-        const auto meter = [&g, &meters, rowHeight](const juce::String& label, float value, juce::Colour colour)
+        // A rounded bar, filled from the left.
+        const auto bar = [&g](juce::Rectangle<int> row, float value, juce::Colour colour)
         {
-            auto row = meters.removeFromTop(rowHeight).reduced(0, 3);
-            g.setColour(textColour);
-            g.drawText(label, row.removeFromLeft(44), juce::Justification::centredLeft);
-            g.setColour(trackColour);
-            g.fillRect(row);
-            g.setColour(colour);
-            g.fillRect(row.withWidth(juce::roundToInt((float) row.getWidth() * juce::jlimit(0.0f, 1.0f, value))));
+            const auto track = row.toFloat().withSizeKeepingCentre((float) row.getWidth(), 8.0f);
+            g.setColour(colours::surface);
+            g.fillRoundedRectangle(track, 4.0f);
+            const float width = track.getWidth() * juce::jlimit(0.0f, 1.0f, value);
+            if (width > 1.0f)
+            {
+                g.setColour(colour);
+                g.fillRoundedRectangle(track.withWidth(juce::jmax(8.0f, width)), 4.0f);
+            }
+            return track;
+        };
+
+        // Left half: one meter per row.
+        auto meters = content.removeFromLeft(content.getWidth() / 2).withTrimmedRight(20);
+        const auto meter = [&g, &meters, &bar, rowHeight](const juce::String& label, float value, juce::Colour colour)
+        {
+            auto row = meters.removeFromTop(rowHeight);
+            Look::drawCaption(g, label, row.removeFromLeft(50));
+            bar(row, value, colour);
         };
         meter("level", snapshot.level.load(relaxed), juce::Colour(0xffb8c0cc));
         meter("bass", snapshot.bass.load(relaxed), juce::Colour(0xffe8703a));
-        meter("mid", snapshot.mid.load(relaxed), juce::Colour(0xff3fb6a8));
+        meter("mid", snapshot.mid.load(relaxed), colours::accent);
         meter("high", snapshot.high.load(relaxed), juce::Colour(0xff7aa8f0));
 
         // Right half: hit lamps, then the host's beat and bar position.
         auto lamps = content.removeFromTop(rowHeight * 2);
-        const auto lamp = [&g, &lamps](const juce::String& label, float brightness, juce::Colour colour)
+        const auto lamp = [&g, &lamps](const juce::String& label, const juce::String& count, float brightness, juce::Colour colour)
         {
-            auto cell = lamps.removeFromLeft(110);
-            auto dot = cell.removeFromLeft(cell.getHeight()).reduced(7).toFloat();
-            g.setColour(trackColour);
+            auto cell = lamps.removeFromLeft(118);
+            const auto dot = cell.removeFromLeft(26).toFloat().withSizeKeepingCentre(14.0f, 14.0f);
+            g.setColour(colours::surface);
             g.fillEllipse(dot);
-            g.setColour(colour.withAlpha(juce::jlimit(0.0f, 1.0f, brightness)));
-            g.fillEllipse(dot);
-            g.setColour(textColour);
-            g.drawText(label, cell, juce::Justification::centredLeft);
+            g.setColour(colours::outline);
+            g.drawEllipse(dot, 1.0f);
+            const float lit = juce::jlimit(0.0f, 1.0f, brightness);
+            if (lit > 0.01f)
+            {
+                g.setColour(colour.withAlpha(0.25f * lit));
+                g.fillEllipse(dot.expanded(4.0f));
+                g.setColour(colour.withAlpha(lit));
+                g.fillEllipse(dot);
+            }
+            Look::drawCaption(g, label, cell.removeFromLeft(label.length() * 8 + 8));
+            g.setColour(colours::text);
+            g.setFont(Look::bodyFont(12.0f));
+            g.drawText(count, cell, juce::Justification::centredLeft, false);
         };
-        lamp("kick " + juce::String(snapshot.kicks.load(relaxed)), kickLamp, juce::Colour(0xffe8703a));
-        lamp("accent " + juce::String(snapshot.accents.load(relaxed)), accentLamp, juce::Colour(0xfff2d15c));
+        lamp("kick", juce::String(snapshot.kicks.load(relaxed)), kickLamp, juce::Colour(0xffe8703a));
+        lamp("accent", juce::String(snapshot.accents.load(relaxed)), accentLamp, juce::Colour(0xfff2d15c));
 
         // Why the latest hit was or was not an accent, for tuning the detector.
         static const char* const reasons[] = { "no accent", "accent: after a rest", "accent: loudest recent hit" };
         const int reason = juce::jlimit(0, 2, snapshot.lastAccentReason.load(relaxed));
-        g.setColour(textColour.withAlpha(0.6f));
-        g.drawText("last hit: " + juce::String(snapshot.lastGapSeconds.load(relaxed), 2) + " s after the one before, " + reasons[reason],
+        g.setColour(colours::textDim);
+        g.setFont(Look::bodyFont(11.5f));
+        g.drawText("last hit " + juce::String(snapshot.lastGapSeconds.load(relaxed), 2) + " s after the one before, " + reasons[reason],
                    lamps, juce::Justification::centredLeft, true);
 
         const bool timeline = snapshot.hasTimeline.load(relaxed);
-        const auto phase = [&g, &content, rowHeight, timeline](const juce::String& label, float value, int divisions)
+        const auto phase = [&g, &content, &bar, rowHeight, timeline](const juce::String& label, float value, int divisions)
         {
-            auto row = content.removeFromTop(rowHeight).reduced(0, 3);
-            g.setColour(textColour.withAlpha(timeline ? 0.75f : 0.35f));
-            g.drawText(label, row.removeFromLeft(44), juce::Justification::centredLeft);
-            g.setColour(trackColour);
-            g.fillRect(row);
+            auto row = content.removeFromTop(rowHeight);
+            {
+                juce::Graphics::ScopedSaveState state(g);
+                g.setOpacity(timeline ? 1.0f : 0.5f);
+                Look::drawCaption(g, label, row.removeFromLeft(50));
+            }
+            const auto track = bar(row, timeline ? value : 0.0f, juce::Colour(0xff9a8cf0));
             if (! timeline)
                 return;
-            g.setColour(juce::Colour(0xff9a8cf0));
-            g.fillRect(row.withWidth(juce::roundToInt((float) row.getWidth() * juce::jlimit(0.0f, 1.0f, value))));
-            g.setColour(juce::Colour(0xff0b0c12));
+            g.setColour(colours::panel);
             for (int i = 1; i < divisions; ++i)
-                g.fillRect(row.getX() + row.getWidth() * i / divisions, row.getY(), 1, row.getHeight());
+                g.fillRect(track.getX() + track.getWidth() * (float) i / (float) divisions - 0.75f, track.getY(), 1.5f, track.getHeight());
         };
         phase("beat", snapshot.beatPhase.load(relaxed), 1);
         phase("bar", snapshot.barPhase.load(relaxed), snapshot.beatsPerBar.load(relaxed));
@@ -924,24 +1056,24 @@ namespace fotosynth
         const auto relaxed = std::memory_order_relaxed;
 
         juce::String text;
-        text << "Fotosynth " << FOTOSYNTH_VERSION_STRING << "  |  " << rendererNote;
+        text << "v" << FOTOSYNTH_VERSION_STRING << "   " << rendererNote;
 
        #if JUCE_MAC
         if (nativeView != nullptr)
         {
             const auto stats = fotosynth.visualEngine().stats();
-            text << "  |  " << juce::String(stats.framesPerSecond, 1) << " fps  "
+            text << "   " << juce::String(stats.framesPerSecond, 1) << " fps  "
                  << stats.pixelWidth << "x" << stats.pixelHeight;
         }
        #endif
 
         if (ticksSinceAudio > timerHz)
         {
-            text << "  |  waiting for audio";
+            text << "   waiting for audio";
         }
         else
         {
-            text << "  |  level " << juce::String(snapshot.level.load(relaxed), 2)
+            text << "   level " << juce::String(snapshot.level.load(relaxed), 2)
                  << "  " << juce::String(snapshot.sampleRate.load() / 1000.0, 1) << " kHz";
             const float bpm = snapshot.bpm.load(relaxed);
             if (bpm > 0.0f)

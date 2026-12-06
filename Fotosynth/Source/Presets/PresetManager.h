@@ -43,6 +43,7 @@ namespace fotosynth
 
         /// Loads the preset after the current one, wrapping round.
         void loadNext();
+        void loadPrevious();
 
         /// Loads a preset at random, playing each once before any repeats.
         void loadShuffled();

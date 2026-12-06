@@ -84,6 +84,7 @@ only targets this Mac's processor.
 - `Source/Recording/Recorder.*` - writes the MP4; `AudioTap.h` carries audio to it without locks;
   `RecordingSettings.h` holds the size, frame rate and bit-rate choices;
   `BounceExport.*` draws and writes a file sample by sample during an offline bounce
+- `Source/UI/Look.*` - the colours and the drawing of sliders, menus, buttons and switches
 - `Source/Parameters.*` - host parameters (string IDs; never rename a shipped one)
 - `Source/Render/Renderer.*` - the Metal renderer: owns the picture, tied to no window
 - `Source/Render/VisualEngine.*` - the renderer plus its views and the output window, behind a plain C++ interface
@@ -102,3 +103,7 @@ only targets this Mac's processor.
   refuse to start and say "the disk is nearly full". If the disk fills during
   a take, the message should read "Export failed" or "Recording failed" with
   the reason, and `~/Movies/Fotosynth/Fotosynth export log.txt` should show it.
+- The kick detector changed in 0.14.0 to find kicks under a loud sustained
+  sub bass. It has only been measured on made-up signals. Play a track with
+  a heavy held 808 or sub and watch the kick lamp in the analysis strip: it
+  should follow the kicks without dropping out or stuttering.

@@ -596,7 +596,7 @@ namespace fotosynth
             if (state.isValid() && state.hasType(parameters.state.getType()))
             {
                 editorWidth.store(juce::jlimit(480, 7680, (int) state.getProperty("editorWidth", 1040)));
-                editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 706)));
+                editorHeight.store(juce::jlimit(294, 4344, (int) state.getProperty("editorHeight", 729)));
                 showAnalysis.store((bool) state.getProperty("showAnalysis", false));
                 showControls.store((bool) state.getProperty("showControls", true));
                 parameters.replaceState(state);

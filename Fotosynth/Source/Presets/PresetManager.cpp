@@ -217,6 +217,15 @@ namespace fotosynth
         load(names[(index + 1) % names.size()]);
     }
 
+    void PresetManager::loadPrevious()
+    {
+        const auto names = allNames();
+        if (names.isEmpty())
+            return;
+        const int index = names.indexOf(current);
+        load(names[index <= 0 ? names.size() - 1 : index - 1]);
+    }
+
     void PresetManager::loadShuffled()
     {
         // Refill the bag when it runs out, leaving out the look now showing
