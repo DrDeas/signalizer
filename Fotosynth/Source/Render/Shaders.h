@@ -614,11 +614,11 @@ static float3 cosmosKnot(float3 cell, float t)
 // x: 0 for a knot's point, 1 for a thread's. y: how far along the thread. z, w: two random numbers.
 static float4 cosmosKind(float id)
 {
-    float thread = step(0.22, hash11(id * 0.917 + 2.1));
+    float isThread = step(0.22, hash11(id * 0.917 + 2.1));
     float along = hash11(id * 1.37 + 5.5);
     // Threads are denser near the knots they join.
     along = 0.5 + 0.5 * sign(along - 0.5) * pow(abs(along * 2.0 - 1.0), 0.65);
-    return float4(thread, along, hash11(id * 2.11 + 0.7), hash11(id * 3.07 + 9.1));
+    return float4(isThread, along, hash11(id * 2.11 + 0.7), hash11(id * 3.07 + 9.1));
 }
 
 static float4 cosmosPosition(float id, Uniforms u)
