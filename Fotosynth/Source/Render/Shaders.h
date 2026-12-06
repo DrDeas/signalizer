@@ -2013,8 +2013,9 @@ static float4 sceneLimit(float2 uv, Uniforms u)
 
     // Tiles alternate light and dark, like the fish and the gaps between them.
     float parity = wrap(folds, 2.0);
-    float3 light = mix(u.palette[3].rgb, u.palette[4].rgb, 0.45);
-    float3 dark = mix(u.palette[1].rgb, u.palette[2].rgb, 0.45 + 0.35 * sin(u.morph * 1.57));
+    // Held under full brightness, so the glow does not wash the tiling out.
+    float3 light = 0.66 * mix(u.palette[3].rgb, u.palette[4].rgb, 0.45);
+    float3 dark = 0.85 * mix(u.palette[1].rgb, u.palette[2].rgb, 0.45 + 0.35 * sin(u.morph * 1.57));
     float3 colour = mix(dark, light, parity);
 
     // Inside each tile: a spine along its long side and an eye near its corner.
