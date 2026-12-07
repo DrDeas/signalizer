@@ -57,6 +57,8 @@ namespace fotosynth
                                const juce::Colour* textColour) override;
         void drawPopupMenuSectionHeader(juce::Graphics&, const juce::Rectangle<int>& area, const juce::String& sectionName) override;
         juce::Font getPopupMenuFont() override;
+        void getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int standardMenuItemHeight,
+                                       int& idealWidth, int& idealHeight) override;
 
         void fillTextEditorBackground(juce::Graphics&, int width, int height, juce::TextEditor&) override;
         void drawTextEditorOutline(juce::Graphics&, int width, int height, juce::TextEditor&) override;

@@ -224,7 +224,7 @@ namespace fotosynth
         }
         g.setColour(ink);
         g.setFont(getPopupMenuFont());
-        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu ? 22 : icon != nullptr ? 66 : 6), juce::Justification::centredLeft, true);
+        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu ? 22 : icon != nullptr ? 70 : 6), juce::Justification::centredLeft, true);
 
         if (icon != nullptr && ! hasSubMenu)
         {
@@ -252,6 +252,24 @@ namespace fotosynth
     void Look::drawPopupMenuSectionHeader(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& sectionName)
     {
         drawCaption(g, sectionName, area.withTrimmedLeft(12).withTrimmedTop(4));
+    }
+
+    void Look::getIdealPopupMenuItemSize(const juce::String& text, bool isSeparator, int, int& idealWidth, int& idealHeight)
+    {
+        if (isSeparator)
+        {
+            idealWidth = 50;
+            idealHeight = 9;
+            return;
+        }
+        // Room for the whole name, plus whatever sits at the end of a row:
+        // a chevron, a favorite's star, or a palette's five colours.
+        juce::AttributedString string;
+        string.append(text, getPopupMenuFont());
+        juce::TextLayout layout;
+        layout.createLayout(string, 10000.0f);
+        idealWidth = 20 + (int) std::ceil(layout.getWidth()) + 78;
+        idealHeight = 24;
     }
 
     juce::Font Look::getPopupMenuFont()
