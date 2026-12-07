@@ -88,6 +88,50 @@ namespace fotosynth
             { "Jack Lattice",       45,    4,     0,  0.85f, 0.50f, 0.00f, 0.45f, 0.55f, 0.00f },
             { "Cantor Dust",        46,    1,     0,  0.85f, 0.50f, 0.00f, 0.45f, 0.55f, 0.00f },
             { "Voltage Spirograph", 47,    7,     0,  0.85f, 0.45f, 0.45f, 0.60f, 0.50f, 0.00f },
+            { "Phosphor Rain", 73, 28, 0, 0.85f, 0.45f, 0.10f, 0.50f, 0.50f, 0.00f },
+            { "Amber Terminal", 73, 29, 0, 0.85f, 0.30f, 0.10f, 0.50f, 0.50f, 0.00f },
+            { "Synthwave Horizon", 16, 17, 0, 0.85f, 0.55f, 0.00f, 0.50f, 0.50f, 0.00f },
+            { "Arcade Vortex", 12, 16, 0, 0.85f, 0.45f, 0.10f, 0.50f, 0.50f, 0.00f },
+            { "Abyss Jellyfish", 70, 8, 0, 0.85f, 0.45f, 0.15f, 0.65f, 0.50f, 0.00f },
+            { "Tidepool Aquarium", 76, 9, 0, 0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.00f },
+            { "Nocturne Cosmos", 31, 10, 0, 0.85f, 0.25f, 0.30f, 0.65f, 0.50f, 0.00f },
+            { "Supernova Galaxy", 32, 11, 0, 0.85f, 0.55f, 0.30f, 0.60f, 0.50f, 0.00f },
+            { "Sirocco Dunes", 8, 12, 0, 0.85f, 0.45f, 0.00f, 0.50f, 0.50f, 0.00f },
+            { "Rosewood Corolla", 9, 13, 0, 0.85f, 0.50f, 0.30f, 0.55f, 0.50f, 0.00f },
+            { "Marigold Radiance", 39, 14, 0, 0.85f, 0.45f, 0.10f, 0.55f, 0.50f, 0.00f },
+            { "Vesper Curtain", 6, 15, 0, 0.85f, 0.45f, 0.30f, 0.50f, 0.50f, 0.00f },
+            { "Arcade Bullseye", 33, 16, 0, 0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.00f },
+            { "Plasma Whirlpool", 34, 20, 0, 0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.00f },
+            { "Reactor Mandelbrot", 17, 18, 0, 0.85f, 0.60f, 0.00f, 0.50f, 0.50f, 0.00f },
+            { "Ultraviolet Julia", 18, 19, 0, 0.85f, 0.45f, 0.10f, 0.50f, 0.50f, 0.00f },
+            { "Hologram Limit", 29, 21, 0, 0.85f, 0.55f, 0.00f, 0.45f, 0.50f, 0.00f },
+            { "Moss Arcade", 65, 22, 0, 0.85f, 0.50f, 0.00f, 0.50f, 0.50f, 0.00f },
+            { "Driftwood Tessellate", 30, 23, 0, 0.85f, 0.35f, 0.00f, 0.30f, 0.50f, 0.00f },
+            { "Juniper Labyrinth", 15, 24, 0, 0.85f, 0.40f, 0.25f, 0.55f, 0.50f, 0.00f },
+            { "Sorbet Slick", 11, 25, 0, 0.85f, 0.40f, 0.10f, 0.45f, 0.50f, 0.00f },
+            { "Opal Bubbles", 75, 26, 0, 0.85f, 0.45f, 0.00f, 0.45f, 0.50f, 0.00f },
+            { "Lilac Lotus", 77, 27, 0, 0.85f, 0.45f, 0.10f, 0.55f, 0.50f, 0.00f },
+            { "Blueprint Pipeworks", 63, 30, 0, 0.85f, 0.50f, 0.00f, 0.45f, 0.50f, 0.00f },
+            { "Blueprint Lattice", 45, 30, 0, 0.85f, 0.50f, 0.00f, 0.45f, 0.50f, 0.00f },
+            { "Crimson Noir Warp", 13, 31, 0, 0.85f, 0.55f, 0.00f, 0.30f, 0.50f, 0.00f },
+            { "Crimson Mandelbox", 24, 31, 0, 0.85f, 0.50f, 0.00f, 0.45f, 0.50f, 0.00f },
+            { "Synthwave Prism", 44, 17, 0, 0.85f, 0.60f, 0.20f, 0.60f, 0.50f, 0.00f },
+            { "Plasma Mystify", 74, 20, 0, 0.85f, 0.45f, 0.20f, 0.55f, 0.50f, 0.00f },
+            { "Ultraviolet Kaleido", 78, 19, 0, 0.85f, 0.45f, 0.00f, 0.45f, 0.50f, 0.00f },
+            { "Hologram Rings", 66, 21, 0, 0.85f, 0.50f, 0.25f, 0.60f, 0.50f, 0.00f },
+            { "Supernova Embers", 72, 11, 0, 0.85f, 0.50f, 0.40f, 0.65f, 0.50f, 0.00f },
+            { "Arcade Fireworks", 71, 16, 0, 0.85f, 0.50f, 0.45f, 0.60f, 0.50f, 0.00f },
+            { "Abyss Wormhole", 43, 8, 0, 0.85f, 0.45f, 0.15f, 0.55f, 0.50f, 0.00f },
+            { "Opal Seal", 38, 26, 0, 0.85f, 0.40f, 0.10f, 0.55f, 0.50f, 0.00f },
+            { "Sorbet Romanesco", 37, 25, 0, 0.85f, 0.50f, 0.00f, 0.40f, 0.50f, 0.00f },
+            { "Nocturne Starfield", 48, 10, 0, 0.85f, 0.30f, 0.20f, 0.50f, 0.50f, 0.00f },
+            { "Reactor Hive", 14, 18, 0, 0.85f, 0.45f, 0.15f, 0.50f, 0.50f, 0.00f },
+            { "Amber Spectra", 4, 29, 0, 0.85f, 0.00f, 0.10f, 0.40f, 0.50f, 0.00f },
+            { "Moss Monolith", 1, 22, 0, 0.85f, 0.50f, 0.20f, 0.45f, 0.50f, 0.00f },
+            { "Rosewood Facet", 7, 13, 0, 0.85f, 0.30f, 0.10f, 0.45f, 0.50f, 0.00f },
+            { "Marigold Seal", 38, 14, 0, 0.85f, 0.60f, 0.10f, 0.55f, 0.50f, 0.00f },
+            { "Tidepool Drift", 0, 9, 0, 0.85f, 0.50f, 0.30f, 0.50f, 0.50f, 0.00f },
+            { "Vesper Molten", 10, 15, 0, 0.85f, 0.40f, 0.20f, 0.50f, 0.50f, 0.00f },
             { "Starfield",          48,    6,     0,  0.80f, 0.30f, 0.20f, 0.50f, 0.50f, 0.00f },
             { "Candy Horns", 49, 7, 0, 0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.00f },
             { "Tidal Bloom", 50, 3, 0, 0.85f, 0.45f, 0.00f, 0.40f, 0.50f, 0.00f },
@@ -299,7 +343,18 @@ namespace fotosynth
         previousName = current;
     }
 
-    void PresetManager::randomize()
+    int PresetManager::sceneOf(const juce::String& name) const
+    {
+        if (const auto* factory = findFactory(name))
+            return factory->scene;
+        if (const auto xml = juce::parseXML(fileFor(name)))
+            for (auto* entry : xml->getChildWithTagNameIterator("Parameter"))
+                if (entry->getStringAttribute("id") == ParamID::scene)
+                    return juce::roundToInt(entry->getDoubleAttribute("value"));
+        return -1;
+    }
+
+    void PresetManager::randomize(bool keepScene)
     {
         rememberCurrentLook();
 
@@ -318,7 +373,8 @@ namespace fotosynth
         const float trails = random.nextFloat();
 
         Values values;
-        values[ParamID::scene] = (float) random.nextInt(choiceCount(ParamID::scene));
+        if (! keepScene)
+            values[ParamID::scene] = (float) random.nextInt(choiceCount(ParamID::scene));
         values[ParamID::palette] = (float) random.nextInt(choiceCount(ParamID::palette));
         values[ParamID::symmetry] = (float) symmetry;
         values[ParamID::react] = between(0.45f, 1.0f);
@@ -339,9 +395,28 @@ namespace fotosynth
         return names;
     }
 
-    void PresetManager::loadNext()
+    void PresetManager::loadNext(int onlyScene)
     {
-        const auto names = allNames();
+        auto names = allNames();
+        if (onlyScene >= 0)
+        {
+            juce::StringArray same;
+            for (const auto& name : names)
+                if (sceneOf(name) == onlyScene)
+                    same.add(name);
+            same.removeString(current);
+            if (same.isEmpty())
+            {
+                // No other preset uses this scene: a fresh look within it.
+                randomize(true);
+                return;
+            }
+            // Step through this scene's presets, the current one included in the round.
+            names.clear();
+            for (const auto& name : allNames())
+                if (sceneOf(name) == onlyScene)
+                    names.add(name);
+        }
         if (names.isEmpty())
             return;
         const int index = names.indexOf(current);
@@ -357,18 +432,31 @@ namespace fotosynth
         load(names[index <= 0 ? names.size() - 1 : index - 1]);
     }
 
-    void PresetManager::loadShuffled()
+    void PresetManager::loadShuffled(int onlyScene)
     {
+        // The bag is filled for all scenes or for one; a change of that starts it afresh.
+        if (onlyScene != shuffleScene)
+        {
+            shuffleBag.clear();
+            shuffleScene = onlyScene;
+        }
+
         // Refill the bag when it runs out, leaving out the look now showing
         // so the same one never plays twice running.
         shuffleBag.removeString(current);
         if (shuffleBag.isEmpty())
         {
-            shuffleBag = allNames();
+            for (const auto& name : allNames())
+                if (onlyScene < 0 || sceneOf(name) == onlyScene)
+                    shuffleBag.add(name);
             shuffleBag.removeString(current);
         }
         if (shuffleBag.isEmpty())
+        {
+            if (onlyScene >= 0)
+                randomize(true); // no other preset uses this scene
             return;
+        }
         const int pick = random.nextInt(shuffleBag.size());
         const auto name = shuffleBag[pick];
         shuffleBag.remove(pick);

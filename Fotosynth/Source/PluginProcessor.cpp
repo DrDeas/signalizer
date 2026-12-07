@@ -55,12 +55,21 @@ namespace fotosynth
 
     void FotosynthProcessor::autoChangeNow()
     {
+        const bool keep = autoChangeKeepScene.load();
+        const int scene = keep ? juce::roundToInt(lookValues[8]->load()) : -1;
         switch (autoChangeMode.load())
         {
-            case 0:  presets.loadNext(); break;
-            case 2:  presets.randomize(); break;
-            default: presets.loadShuffled(); break;
+            case 0:  presets.loadNext(scene); break;
+            case 2:  presets.randomize(keep); break;
+            default: presets.loadShuffled(scene); break;
         }
+    }
+
+    /// Which stretch of the song the host is in, counted in stretches of `halfBars` half bars.
+    std::int64_t FotosynthProcessor::autoChangeSlot(int halfBars) const
+    {
+        const std::int64_t half = snapshot.halfBarIndex.load(std::memory_order_relaxed);
+        return half >= 0 ? half / halfBars : -((-half + halfBars - 1) / halfBars);
     }
 
     void FotosynthProcessor::timerCallback()
@@ -84,7 +93,7 @@ namespace fotosynth
             planExport();
        #endif
 
-        const int bars = autoChangeBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())];
+        const int bars = autoChangeHalfBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())]; // in half bars
         if (bars == 0)
         {
             haveChangeSlot = false;
@@ -97,8 +106,7 @@ namespace fotosynth
         {
             // With the host playing, change on the downbeat that starts each
             // group of bars, counted from the start of the song.
-            const std::int64_t bar = snapshot.barIndex.load(relaxed);
-            const std::int64_t slot = bar >= 0 ? bar / bars : -((-bar + bars - 1) / bars);
+            const std::int64_t slot = autoChangeSlot(bars);
             if (haveChangeSlot && slot != lastChangeSlot)
                 autoChangeNow();
             lastChangeSlot = slot;
@@ -112,7 +120,7 @@ namespace fotosynth
             const float bpm = snapshot.bpm.load(relaxed);
             const double barSeconds = 240.0 / (bpm >= 30.0f ? (double) bpm : 120.0);
             freeRunSeconds += dt;
-            if (freeRunSeconds >= barSeconds * bars)
+            if (freeRunSeconds >= barSeconds * bars * 0.5)
             {
                 freeRunSeconds = 0.0;
                 autoChangeNow();
@@ -456,14 +464,13 @@ namespace fotosynth
         // Auto-change, by the song's own bars rather than the clock.
         readHostTimeline();
         const auto relaxed = std::memory_order_relaxed;
-        const int bars = autoChangeBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())];
+        const int bars = autoChangeHalfBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())]; // in half bars
         if (bars > 0)
         {
             bool change = false;
             if (snapshot.hasTimeline.load(relaxed))
             {
-                const std::int64_t bar = snapshot.barIndex.load(relaxed);
-                const std::int64_t slot = bar >= 0 ? bar / bars : -((-bar + bars - 1) / bars);
+                const std::int64_t slot = autoChangeSlot(bars);
                 change = exportHaveSlot && slot != exportSlot;
                 exportSlot = slot;
                 exportHaveSlot = true;
@@ -474,7 +481,7 @@ namespace fotosynth
                 const float bpm = snapshot.bpm.load(relaxed);
                 const double barSeconds = 240.0 / (bpm >= 30.0f ? (double) bpm : 120.0);
                 exportFreeSamples += numSamples;
-                if (exportFreeSamples >= barSeconds * bars * getSampleRate())
+                if (exportFreeSamples >= barSeconds * bars * 0.5 * getSampleRate())
                 {
                     exportFreeSamples = 0.0;
                     change = true;
@@ -556,6 +563,7 @@ namespace fotosynth
                     snapshot.beatPhase.store((float) inBeat, relaxed);
                     snapshot.beatsPerBar.store(numerator, relaxed);
                     snapshot.barIndex.store((std::int64_t) std::llround(barStart / barLength), relaxed);
+                    snapshot.halfBarIndex.store((std::int64_t) std::llround(barStart / barLength) * 2 + (inBar >= 0.5 ? 1 : 0), relaxed);
                     timeline = true;
                 }
             }
@@ -582,7 +590,9 @@ namespace fotosynth
         state.setProperty("recordRate", recordRate.load(), nullptr);
         state.setProperty("recordQuality", recordQuality.load(), nullptr);
         state.setProperty("showSettings", showSettings.load(), nullptr);
-        state.setProperty("autoChangeEvery", autoChangeEvery.load(), nullptr);
+        // Saved as a length in half bars, so the list of choices can change without moving anyone's setting.
+        state.setProperty("autoChangeHalfBars", autoChangeHalfBars[juce::jlimit(0, numAutoChangeChoices - 1, autoChangeEvery.load())], nullptr);
+        state.setProperty("autoChangeKeepScene", autoChangeKeepScene.load(), nullptr);
         state.setProperty("autoChangeMode", autoChangeMode.load(), nullptr);
         if (auto xml = state.createXml())
             copyXmlToBinary(*xml, destData);
@@ -605,7 +615,19 @@ namespace fotosynth
                 recordRate.store(juce::jlimit(0, numRecordFrameRates - 1, (int) state.getProperty("recordRate", 0)));
                 recordQuality.store(juce::jlimit(0.0f, 1.0f, (float) state.getProperty("recordQuality", defaultRecordQuality)));
                 showSettings.store((bool) state.getProperty("showSettings", false));
-                autoChangeEvery.store(juce::jlimit(0, numAutoChangeChoices - 1, (int) state.getProperty("autoChangeEvery", 0)));
+                {
+                    // Sessions from before 0.20 saved an index into Off, 4, 8, 16 and 32 bars.
+                    static const int oldHalfBars[] = { 0, 8, 16, 32, 32 };
+                    int halfBars = state.hasProperty("autoChangeHalfBars")
+                        ? (int) state.getProperty("autoChangeHalfBars")
+                        : oldHalfBars[juce::jlimit(0, 4, (int) state.getProperty("autoChangeEvery", 0))];
+                    int choice = 0;
+                    for (int i = 0; i < numAutoChangeChoices; ++i)
+                        if (autoChangeHalfBars[i] <= halfBars)
+                            choice = i;
+                    autoChangeEvery.store(choice);
+                    autoChangeKeepScene.store((bool) state.getProperty("autoChangeKeepScene", false));
+                }
                 autoChangeMode.store(juce::jlimit(0, 2, (int) state.getProperty("autoChangeMode", 1)));
                 customAspect.store(juce::jlimit(minCustomAspect, maxCustomAspect, (float) state.getProperty("customAspect", 1.5)));
             }

@@ -118,7 +118,7 @@ namespace fotosynth
             juce::OwnedArray<Knob> knobs;
             Menu sceneMenu, paletteMenu;
             /// The scene menu is arranged by group, not in the parameter's own order, so it is attached by hand.
-            std::unique_ptr<juce::ParameterAttachment> sceneAttachment;
+            std::unique_ptr<juce::ParameterAttachment> sceneAttachment, paletteAttachment;
         };
 
         /// Output settings, set once and left: the picture's frame, the
@@ -147,6 +147,7 @@ namespace fotosynth
             juce::Slider qualitySlider;
             juce::TextButton exportButton { "Export with bounce" };
             juce::ToggleButton flashGuardButton { "Flash guard" };
+            juce::ToggleButton keepSceneButton { "Keep scene" };
             std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> flashGuardAttachment;
             juce::String shownEstimate;
         };

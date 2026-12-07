@@ -224,13 +224,16 @@ namespace fotosynth
         }
         g.setColour(ink);
         g.setFont(getPopupMenuFont());
-        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu || icon != nullptr ? 22 : 6), juce::Justification::centredLeft, true);
+        g.drawText(text, row.withTrimmedLeft(20).withTrimmedRight(hasSubMenu ? 22 : icon != nullptr ? 66 : 6), juce::Justification::centredLeft, true);
 
         if (icon != nullptr && ! hasSubMenu)
         {
             // A mark at the end of the row: a star, for a favorite.
-            icon->drawWithin(g, juce::Rectangle<float>(11.0f, 11.0f).withCentre({ (float) row.getRight() - 12.0f, (float) row.getCentreY() }),
-                             juce::RectanglePlacement::centred, lit ? 0.9f : 1.0f);
+            // As tall as the text and as wide as its own shape asks: a star is square, a row of colour chips long.
+            const auto shape = icon->getDrawableBounds();
+            const float wide = 10.0f * (shape.getHeight() > 0.0f ? shape.getWidth() / shape.getHeight() : 1.0f);
+            icon->drawWithin(g, juce::Rectangle<float>((float) row.getRight() - 7.0f - wide, (float) row.getCentreY() - 5.0f, wide, 10.0f),
+                             juce::RectanglePlacement::centred, 1.0f);
         }
 
         if (hasSubMenu)

@@ -44,17 +44,23 @@ namespace fotosynth
 
         /// A fresh scene, palette and settings, chosen to be worth looking at:
         /// brightness stays near the middle and long trails are uncommon.
-        void randomize();
+        /// With `keepScene`, the scene stays as it is and everything else is new.
+        void randomize(bool keepScene = false);
+
+        /// The scene a preset uses, built-in or the user's; -1 if it cannot be read.
+        int sceneOf(const juce::String& name) const;
 
         /// Every preset, built-in first, then the user's.
         juce::StringArray allNames() const;
 
         /// Loads the preset after the current one, wrapping round.
-        void loadNext();
+        /// With a scene given, only that scene's presets are stepped through;
+        /// if it has no other preset, the look is randomized within the scene instead.
+        void loadNext(int onlyScene = -1);
         void loadPrevious();
 
         /// Loads a preset at random, playing each once before any repeats.
-        void loadShuffled();
+        void loadShuffled(int onlyScene = -1);
 
         /// Returns to the look before the last load or randomize. Calling it
         /// again swaps back, so it also works as an A/B switch.
@@ -90,5 +96,6 @@ namespace fotosynth
         juce::String previousName;
         juce::Random random;
         juce::StringArray shuffleBag;
+        int shuffleScene = -1; ///< the scene the bag was filled for, or -1 for all
     };
 }

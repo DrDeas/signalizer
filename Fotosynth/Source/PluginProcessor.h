@@ -42,6 +42,7 @@ namespace fotosynth
         std::atomic<float> barPhase { 0.0f };    ///< 0..1 through the current bar
         std::atomic<int> beatsPerBar { 4 };
         std::atomic<std::int64_t> barIndex { 0 }; ///< the number of the current bar, while the host reports one
+        std::atomic<std::int64_t> halfBarIndex { 0 }; ///< the same in half bars: twice barIndex, plus one in a bar's second half
         std::atomic<double> sampleRate { 0.0 };
         std::atomic<int> blockSize { 0 };
         std::atomic<std::uint32_t> blocks { 0 }; ///< counts processed blocks
@@ -100,12 +101,17 @@ namespace fotosynth
 
         std::atomic<bool> showSettings { false };
 
-        /// Auto-change: a new look every so many bars. `autoChangeEvery` is an
-        /// index into autoChangeBars (0 is off); `autoChangeMode` is 0 for the
-        /// presets in order, 1 for the presets shuffled, 2 for Randomize.
-        static constexpr int autoChangeBars[] = { 0, 4, 8, 16, 32 };
-        static constexpr int numAutoChangeChoices = 5;
+        /// Auto-change: a new look every so often. `autoChangeEvery` is an
+        /// index into autoChangeHalfBars (0 is off), whose lengths are in half
+        /// bars; `autoChangeMode` is 0 for the presets in order, 1 for the
+        /// presets shuffled, 2 for Randomize. With `autoChangeKeepScene` the
+        /// scene stays as it is: only that scene's presets are used, or only
+        /// the other settings are randomized.
+        static constexpr int autoChangeHalfBars[] = { 0, 1, 2, 8, 16, 32 };
+        static constexpr const char* const autoChangeNames[] = { "Off", "Every 1/2 bar", "Every 1 bar", "Every 4 bars", "Every 8 bars", "Every 16 bars" };
+        static constexpr int numAutoChangeChoices = 6;
         std::atomic<int> autoChangeEvery { 0 };
+        std::atomic<bool> autoChangeKeepScene { false };
         std::atomic<int> autoChangeMode { 1 };
 
         /// Everything the picture needs for one frame. Called by the picture
@@ -141,6 +147,7 @@ namespace fotosynth
         void readHostTimeline();
         void timerCallback() override;
         void autoChangeNow();
+        std::int64_t autoChangeSlot(int halfBars) const;
 
         void publishReading();
         static void onMessageThread(std::function<void()>);

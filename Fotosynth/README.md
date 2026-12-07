@@ -10,7 +10,7 @@ later, like the rest of this repository. It is built on JUCE (AGPLv3).
 ## Status
 
 Seventy-nine scenes so far, all drawn through the shared symmetry, trails and
-bloom pipeline in eight palettes. The Scene and Preset menus open onto groups
+bloom pipeline in thirty-two palettes (in six families: Cool, Warm, Neon, Earth, Soft, Mono). The Scene and Preset menus open onto groups
 first (Flow, Geometry, Tunnels, Hypnotic, Striped worlds, Light, Fractals,
 Fractal architecture, After Escher, Forms in motion, Landscapes, Cosmos,
 Classics, Signal), and each group onto its own scenes or presets:
@@ -102,10 +102,12 @@ every frame is there at full size and sound and picture line up exactly, on
 any computer and at any bounce speed. The file goes to `~/Movies/Fotosynth`
 with the same size, frame rate and quality settings as a recording.
 
-Auto-change moves to a new look every 4, 8, 16 or 32 bars: the next preset,
-a shuffled preset, or a randomized look. It changes on the downbeat while the
+Auto-change moves to a new look every half bar, bar, 4, 8 or 16 bars: the
+next preset, a shuffled preset, or a randomized look. With Keep scene on it
+stays in the scene now showing, moving between that scene's presets or
+randomizing only the palette and settings. It changes on the beat while the
 host plays and keeps time by the clock otherwise. A change of scene or
-symmetry dissolves over a little under a second instead of cutting.
+symmetry dissolves over a little under a second.
 
 Frame sets the picture's shape whatever window it is shown in: Window (fills
 it), 16:9, 9:16, 4:3, 1:1, 4:5, 2.39:1, or Custom with any width:height.

@@ -26,7 +26,7 @@ def to_glsl(text):
     return text
 
 palettes = []
-for name, colours in re.findall(r'\{ "([\w ]+)",\s*\{([^}]*)\} \}', (root / "Source/Render/Palettes.h").read_text()):
+for name, colours in re.findall(r'\{ "([\w ]+)",\s*\{([^}]*)\}[^}]*\}', (root / "Source/Render/Palettes.h").read_text()):
     palettes.append({"name": name, "colours": [int(c, 16) for c in colours.split(",")]})
 
 declarations = "#version 300 es\nprecision highp float;\n" + to_glsl(uniforms) + """

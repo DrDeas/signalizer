@@ -331,14 +331,6 @@ namespace fotosynth
             knob->slider.updateText();
         }
 
-        const auto setUpMenu = [this, &parameters, &styleLabel](Menu& menu, const char* id, const char* name)
-        {
-            styleLabel(menu.label, name);
-            if (auto* choice = dynamic_cast<juce::AudioParameterChoice*>(parameters.getParameter(id)))
-                menu.box.addItemList(choice->choices, 1);
-            addAndMakeVisible(menu.box);
-            menu.attachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(parameters, id, menu.box);
-        };
         // The scenes, by group. An item's id is its scene's number plus one.
         styleLabel(sceneMenu.label, "Scene");
         // The groups open first, each onto its own scenes.
@@ -361,8 +353,47 @@ namespace fotosynth
                 sceneAttachment->setValueAsCompleteGesture((float) (sceneMenu.box.getSelectedId() - 1));
         };
         sceneAttachment->sendInitialUpdate();
-        setUpMenu(paletteMenu, ParamID::palette, "Palette");
-        paletteMenu.box.onChange = [this] { repaint(); }; // the colour chips beside its caption
+        // The palettes, by family, each with its five colours beside its name.
+        styleLabel(paletteMenu.label, "Palette");
+        for (int family = 0; family < numPaletteFamilies; ++family)
+        {
+            juce::PopupMenu inFamily;
+            for (int i = 0; i < numPalettes; ++i)
+            {
+                if ((int) palettes[i].family != family)
+                    continue;
+                auto chips = std::make_unique<juce::DrawableComposite>();
+                for (int c = 0; c < 5; ++c)
+                {
+                    auto chip = std::make_unique<juce::DrawableRectangle>();
+                    chip->setRectangle(juce::Parallelogram<float>(juce::Rectangle<float>((float) c * 11.0f, 0.0f, 9.0f, 9.0f)));
+                    chip->setFill(juce::Colour(0xff000000u | palettes[i].colours[c]));
+                    chip->setStrokeFill(colours::outline);
+                    chip->setStrokeThickness(0.8f);
+                    chips->addAndMakeVisible(chip.release());
+                }
+                juce::PopupMenu::Item entry(palettes[i].name);
+                entry.setID(i + 1);
+                entry.setImage(std::move(chips));
+                inFamily.addItem(entry);
+            }
+            paletteMenu.box.getRootMenu()->addSubMenu(paletteFamilyNames[family], inFamily);
+        }
+        addAndMakeVisible(paletteMenu.box);
+        paletteAttachment = std::make_unique<juce::ParameterAttachment>(
+            *parameters.getParameter(ParamID::palette),
+            [this](float value)
+            {
+                paletteMenu.box.setSelectedId(juce::roundToInt(value) + 1, juce::dontSendNotification);
+                repaint(); // the colour chips beside its caption
+            });
+        paletteMenu.box.onChange = [this]
+        {
+            if (paletteMenu.box.getSelectedId() > 0)
+                paletteAttachment->setValueAsCompleteGesture((float) (paletteMenu.box.getSelectedId() - 1));
+            repaint();
+        };
+        paletteAttachment->sendInitialUpdate();
 
         rebuildPresetMenu();
         refresh();
@@ -758,9 +789,8 @@ namespace fotosynth
         changeNote.setText("On the downbeat while the host plays; by the clock otherwise.", juce::dontSendNotification);
         addAndMakeVisible(changeNote);
 
-        changeBox.addItem("Off", 1);
-        for (int i = 1; i < FotosynthProcessor::numAutoChangeChoices; ++i)
-            changeBox.addItem("Every " + juce::String(FotosynthProcessor::autoChangeBars[i]) + " bars", i + 1);
+        for (int i = 0; i < FotosynthProcessor::numAutoChangeChoices; ++i)
+            changeBox.addItem(FotosynthProcessor::autoChangeNames[i], i + 1);
         changeBox.setSelectedId(juce::jlimit(0, FotosynthProcessor::numAutoChangeChoices - 1, owner.autoChangeEvery.load()) + 1,
                                 juce::dontSendNotification);
         changeBox.setTooltip("Moves to a new look by itself, in time with the music.");
@@ -770,6 +800,12 @@ namespace fotosynth
         changeModeBox.addItemList({ "Next preset", "A shuffled preset", "A randomized look" }, 1);
         changeModeBox.setSelectedId(juce::jlimit(0, 2, owner.autoChangeMode.load()) + 1, juce::dontSendNotification);
         changeModeBox.setTooltip("Shuffled plays every preset once before any repeats.");
+
+        keepSceneButton.setTooltip("Auto-change stays in the scene now showing: it moves between that scene's presets, "
+                                   "or with a randomized look changes the palette and settings only.");
+        keepSceneButton.setToggleState(owner.autoChangeKeepScene.load(), juce::dontSendNotification);
+        keepSceneButton.onClick = [this] { owner.autoChangeKeepScene.store(keepSceneButton.getToggleState()); };
+        addAndMakeVisible(keepSceneButton);
         changeModeBox.onChange = [this] { owner.autoChangeMode.store(changeModeBox.getSelectedId() - 1); };
         addAndMakeVisible(changeModeBox);
 
@@ -903,6 +939,8 @@ namespace fotosynth
         auto bottom = area.removeFromBottom(rowHeight);
         column(bottom, 150, changeLabel, changeBox);
         column(bottom, 170, changeModeLabel, changeModeBox);
+        keepSceneButton.setBounds(bottom.removeFromLeft(118).removeFromBottom(24));
+        bottom.removeFromLeft(gap);
         flashGuardButton.setBounds(bottom.removeFromRight(116).removeFromBottom(24));
         bottom.removeFromRight(gap);
         if (exportButton.isVisible())
